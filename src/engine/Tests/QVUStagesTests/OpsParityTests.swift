@@ -1,10 +1,11 @@
+import MLXTestSupport
 import XCTest
 import MLX
 @testable import QVUStages
 
 /// Op-level parity against the frozen reference goldens (goldens/hone_math, goldens/media, goldens/colour_out, goldens/hone).
 /// Float ops: PSNR >= 50 dB AND max abs error <= 4/65535 (both required, data 0..1).
-final class OpsParityTests: XCTestCase {
+final class OpsParityTests: MLXTestCase {
     static let maxAbs = 4.0 / 65535.0
     static let minPSNR = 50.0
 

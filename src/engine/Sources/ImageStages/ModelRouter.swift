@@ -1,0 +1,80 @@
+import Foundation
+import Imaging
+import SeedVR2MLX
+
+/// `ImageRunning` for DRCT.
+public final class DRCTServerRunner: ImageRunning, @unchecked Sendable {
+    public let runner = DRCTImageRunner()
+    public init() {}
+    public var isLoaded: Bool { runner.isLoaded }
+    public func componentsToLoad(for r: EngineRequest) -> [String] { runner.isLoaded ? [] : ["model"] }
+    public func plan(_ r: EngineRequest) throws -> RunPlanInfo { try ModelRouter.plan(r) }
+    public func run(_ r: EngineRequest, cancel: CancelToken,
+                    progress: @escaping @Sendable (RunProgress) throws -> Void) throws -> RunResult {
+        try runner.run(r, cancel: cancel, progress: progress)
+    }
+    public func unload() { runner.unload() }
+}
+
+/// `ImageRunning` for VOSR.
+public final class VOSRServerRunner: ImageRunning, @unchecked Sendable {
+    public let runner = VOSRImageRunner()
+    public init() {}
+    public var isLoaded: Bool { runner.isLoaded }
+    public func componentsToLoad(for r: EngineRequest) -> [String] { runner.isLoaded ? [] : ["dit", "vae", "dino"] }
+    public func plan(_ r: EngineRequest) throws -> RunPlanInfo { try ModelRouter.plan(r) }
+    public func run(_ r: EngineRequest, cancel: CancelToken,
+                    progress: @escaping @Sendable (RunProgress) throws -> Void) throws -> RunResult {
+        try runner.run(r, cancel: cancel, progress: progress)
+    }
+    public func unload() { runner.unload() }
+}
+
+/// Dispatches by `request.model` and keeps ONE model resident: before a run on model X every other
+/// runner is unloaded (brief B1e §4). Called from the server's worker thread only.
+public final class ModelRouter: ImageRunning, @unchecked Sendable {
+    public let runners: [String: ImageRunning]
+    /// Models unloaded by the router because another model was requested (for tests/logs).
+    public private(set) var switchLog: [String] = []
+
+    public init(runners: [String: ImageRunning]) { self.runners = runners }
+
+    public convenience init() {
+        self.init(runners: ["seedvr2": SeedVR2ImageServerRunner(),
+                            "drct": DRCTServerRunner(),
+                            "vosr": VOSRServerRunner()])
+    }
+
+    public var isLoaded: Bool { runners.values.contains { $0.isLoaded } }
+
+    private func runner(for r: EngineRequest) throws -> ImageRunning {
+        guard let x = runners[r.model] else { throw EngineError("no runner for model '\(r.model)'") }
+        return x
+    }
+
+    public func componentsToLoad(for r: EngineRequest) -> [String] {
+        (try? runner(for: r))?.componentsToLoad(for: r) ?? []
+    }
+
+    public func plan(_ r: EngineRequest) throws -> RunPlanInfo { try runner(for: r).plan(r) }
+
+    /// Output geometry + tile count of any model (source size only; no weights touched).
+    static func plan(_ r: EngineRequest) throws -> RunPlanInfo {
+        let decoded = try ImageFile.readSize(r.input)
+        let (w, h) = try r.outputSize(sourceWidth: decoded.0, sourceHeight: decoded.1)
+        let tiles = try r.tilePlan(sourceWidth: decoded.0, sourceHeight: decoded.1)
+        return RunPlanInfo(width: w, height: h, tiles: tiles.count)
+    }
+
+    public func run(_ r: EngineRequest, cancel: CancelToken,
+                    progress: @escaping @Sendable (RunProgress) throws -> Void) throws -> RunResult {
+        let target = try runner(for: r)
+        for (name, other) in runners.sorted(by: { $0.key < $1.key }) where name != r.model && other.isLoaded {
+            other.unload()
+            switchLog.append("\(name)->\(r.model)")
+        }
+        return try target.run(r, cancel: cancel, progress: progress)
+    }
+
+    public func unload() { for r in runners.values { r.unload() } }
+}

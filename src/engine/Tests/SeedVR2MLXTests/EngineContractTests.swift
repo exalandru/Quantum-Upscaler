@@ -1,5 +1,6 @@
 import Foundation
 import MLX
+import MLXTestSupport
 import XCTest
 import MediaTestSupport
 @testable import SeedVR2MLX
@@ -7,11 +8,11 @@ import MediaTestSupport
 /// The stage-job contract of the engine process: parsing of the file the app writes, events, weight checks. Heavier cases
 /// (a real run on a tiny synthetic movie) skip when no SeedVR2 model is installed (install one with the app or
 /// `qvu-cli install 3b --precision q6`).
-final class EngineContractTests: XCTestCase {
+final class EngineContractTests: MLXTestCase {
     /// Params of an installed model, as the app writes them; skips when none is installed.
     func installed() throws -> String {
         guard let p = Paths.installedSeedParams() else { throw XCTSkip("no SeedVR2 model installed in \(Paths.installedModels.path)") }
-        return p.map { "\"\($0.key)\":\"\($0.value)\"" }.joined(separator: ",")
+        return p.map { Int($0.value) != nil ? "\"\($0.key)\":\($0.value)" : "\"\($0.key)\":\"\($0.value)\"" }.joined(separator: ",")   // bits / group_size are numbers
     }
 
     func testParsesTheJSONTheAppWrites() throws {

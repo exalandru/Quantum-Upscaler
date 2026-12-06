@@ -27,7 +27,8 @@ enum Paths {
             for q in ["q6", "q8"] {
                 let dit = installedModels.appendingPathComponent("\(folder)/\(q)/dit.safetensors")
                 if FileManager.default.fileExists(atPath: dit.path) {
-                    return ["model": model, "precision": q, "dit": dit.path, "vae": vae.path, "text_pos": textPos.path]
+                    return ["model": model, "precision": q, "bits": String(q.dropFirst()), "group_size": "64",
+                            "dit": dit.path, "vae": vae.path, "text_pos": textPos.path]
                 }
             }
         }

@@ -12,6 +12,8 @@ let package = Package(
         .library(name: "SeedVR2MLX", targets: ["SeedVR2MLX"]),
         .library(name: "QVUStages", targets: ["QVUStages"]),
         .library(name: "KandinskyMLX", targets: ["KandinskyMLX"]),
+        .library(name: "Imaging", targets: ["Imaging"]),
+        .library(name: "ImageStages", targets: ["ImageStages"]),
         .executable(name: "qvu-engine", targets: ["QVUEngine"]),
     ],
     dependencies: [
@@ -51,24 +53,69 @@ let package = Package(
             ],
             swiftSettings: [.unsafeFlags(["-O"], .when(configuration: .debug))]
         ),
+        // DRCT-L and VOSR 2.0 ports (image super-resolution). Weights are loaded from explicit file URLs through
+        // SeedVR2MLX's loadSafetensors (store blobs have no extension).
+        .target(
+            name: "DRCTMLX",
+            dependencies: [
+                "SeedVR2MLX",
+                .product(name: "MLX", package: "mlx-swift"),
+                .product(name: "MLXNN", package: "mlx-swift"),
+                .product(name: "MLXFast", package: "mlx-swift"),
+            ]
+        ),
+        .target(
+            name: "VOSRMLX",
+            dependencies: [
+                "SeedVR2MLX",
+                .product(name: "MLX", package: "mlx-swift"),
+                .product(name: "MLXNN", package: "mlx-swift"),
+                .product(name: "MLXFast", package: "mlx-swift"),
+                .product(name: "MLXRandom", package: "mlx-swift"),
+            ]
+        ),
+        // Still-image file I/O (decode / encode, 16-bit), tile plan and tile blender.
+        .target(name: "Imaging", dependencies: [.product(name: "MLX", package: "mlx-swift")]),
+        // Image jobs: request protocol, server, model router, the SeedVR2 / DRCT / VOSR image runners and the
+        // publish-time `convert drct|vosr` converters.
+        .target(
+            name: "ImageStages",
+            dependencies: ["SeedVR2MLX", "Imaging", "DRCTMLX", "VOSRMLX", .product(name: "MLX", package: "mlx-swift")]
+        ),
         // Test-only helpers (synthetic clips, an independent QuickTime atom reader); not a product.
         .target(name: "MediaTestSupport", dependencies: ["SeedVR2MLX"]),
+        // Test-only: MLXTestCase base class (MLX cache limit + clearCache per test); not a product.
+        .target(name: "MLXTestSupport", dependencies: [.product(name: "MLX", package: "mlx-swift")]),
         .executableTarget(
             name: "QVUEngine",
-            dependencies: ["SeedVR2MLX", "QVUStages", .product(name: "MLX", package: "mlx-swift")]
+            dependencies: ["SeedVR2MLX", "QVUStages", "ImageStages", "Imaging", "DRCTMLX", "VOSRMLX", .product(name: "MLX", package: "mlx-swift")]
         ),
         .testTarget(
             name: "SeedVR2MLXTests",
-            dependencies: ["SeedVR2MLX", "MediaTestSupport", .product(name: "MLX", package: "mlx-swift")],
+            dependencies: ["MLXTestSupport", "SeedVR2MLX", "MediaTestSupport", .product(name: "MLX", package: "mlx-swift")],
             exclude: ["Fixtures"]           // key tables, read through #filePath
         ),
         .testTarget(
             name: "KandinskyMLXTests",
-            dependencies: ["KandinskyMLX", "SeedVR2MLX", .product(name: "MLX", package: "mlx-swift")]
+            dependencies: ["MLXTestSupport", "KandinskyMLX", "SeedVR2MLX", .product(name: "MLX", package: "mlx-swift")]
         ),
         .testTarget(
             name: "QVUStagesTests",
-            dependencies: ["QVUStages", "SeedVR2MLX", "MediaTestSupport", .product(name: "MLX", package: "mlx-swift")]
+            dependencies: ["MLXTestSupport", "QVUStages", "SeedVR2MLX", "MediaTestSupport", .product(name: "MLX", package: "mlx-swift")]
+        ),
+        .testTarget(
+            name: "DRCTMLXTests",
+            dependencies: ["MLXTestSupport", "DRCTMLX", "SeedVR2MLX", .product(name: "MLX", package: "mlx-swift"), .product(name: "MLXRandom", package: "mlx-swift")]
+        ),
+        .testTarget(
+            name: "VOSRMLXTests",
+            dependencies: ["MLXTestSupport", "VOSRMLX", "SeedVR2MLX", .product(name: "MLX", package: "mlx-swift")]
+        ),
+        .testTarget(name: "ImagingTests", dependencies: ["MLXTestSupport", "Imaging", .product(name: "MLX", package: "mlx-swift")]),
+        .testTarget(
+            name: "ImageStagesTests",
+            dependencies: ["MLXTestSupport", "ImageStages", "Imaging", "SeedVR2MLX", "DRCTMLX", "VOSRMLX", .product(name: "MLX", package: "mlx-swift")],
+            resources: [.copy("Fixtures")]
         ),
     ]
 )

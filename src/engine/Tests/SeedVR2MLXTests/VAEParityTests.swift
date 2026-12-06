@@ -1,3 +1,4 @@
+import MLXTestSupport
 import XCTest
 import MLX
 @testable import SeedVR2MLX
@@ -5,7 +6,7 @@ import MLX
 /// Parity of the MLX VAE against numz (PyTorch MPS) goldens (frozen, $QUANTUM_DEV_DATA/QVU/goldens).
 /// Goldens "fp32" are numz's VAE run in float32 (exact reference); "native" are numz's own bf16 run
 /// (what QVU renders today; its distance from fp32 is the noise floor MLX cannot beat).
-final class VAEParityTests: XCTestCase {
+final class VAEParityTests: MLXTestCase {
     func check(dtype: DType, encTol: Float, decTol: Float, frames: [Int]) throws {
         let vae = try SeedVR2VAE.load(from: Paths.vae, dtype: dtype)
         for t in frames {
@@ -40,7 +41,7 @@ final class VAEParityTests: XCTestCase {
     }
 }
 
-final class VAEPipelineGoldenTests: XCTestCase {
+final class VAEPipelineGoldenTests: MLXTestCase {
     /// Whole-clip stages (21 frames, 1712x960, numz tiling 1024/128) against numz's own bf16 output.
     /// numz bf16 is itself ~6e-3 (encode) / 3e-3 (decode) away from fp32 truth, so the bound is that noise floor.
     func testTiledEncodeDecodeVsNumz() throws {

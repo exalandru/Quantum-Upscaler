@@ -1,10 +1,11 @@
 import MLX
+import MLXTestSupport
 import XCTest
 @testable import SeedVR2MLX
 
 /// Swift/MLX colour correction vs numz's own functions (float32, CPU) on frames of the P0 golden
 /// (frozen goldens). Error is reported in 8-bit units (1.0 = 1/255 of full range).
-final class ColourCorrectionTests: XCTestCase {
+final class ColourCorrectionTests: MLXTestCase {
     static func loadGolden() throws -> (sample: MLXArray, input: MLXArray, lab: MLXArray, wavelet: MLXArray) {
         let u = try Paths.golden("colour", "colour.safetensors")
         let a = try loadArrays(url: u)

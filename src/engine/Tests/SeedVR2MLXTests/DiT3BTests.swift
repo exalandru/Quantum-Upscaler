@@ -1,9 +1,10 @@
+import MLXTestSupport
 import XCTest
 import MLX
 @testable import SeedVR2MLX
 
 /// SeedVR2 3B (numz `configs_3b`): key table, and parity against numz bf16 goldens (`dit_small_3b`: same 21-frame clip crop as `dit_small`).
-final class DiT3BKeyTests: XCTestCase {
+final class DiT3BKeyTests: MLXTestCase {
     static let ditURL = URL(fileURLWithPath: ProcessInfo.processInfo.environment["QVU_DIT3B"] ?? "$QUANTUM_DEV_DATA/QVU/models/SEEDVR2/seedvr2_ema_3b_fp16.safetensors")
 
     func testKeyTableMatchesNumzModelDefinition() throws {
@@ -28,7 +29,7 @@ final class DiT3BKeyTests: XCTestCase {
     }
 }
 
-final class DiT3BParityTests: XCTestCase {
+final class DiT3BParityTests: MLXTestCase {
     func loadSmall() throws -> (SeedVR2DiT, [String: MLXArray], [String: MLXArray]) {
         try XCTSkipUnless(FileManager.default.fileExists(atPath: DiT3BKeyTests.ditURL.path))
         let call = try loadArrays(url: try Paths.golden("dit_small_3b", "dit_call1.safetensors"))

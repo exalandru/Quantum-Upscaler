@@ -1,12 +1,13 @@
 import Foundation
 import MLX
+import MLXTestSupport
 import XCTest
 @testable import SeedVR2MLX
 
 /// The store hands the engine blob paths with no file extension (`blobs/sha256/<2>/<64>`). `loadSafetensors` must read them
 /// by content; no engine source may call the extension-bound `loadArrays` (it throws `unknownExtension` for those paths).
 /// Both tests are CPU only: a tiny file, no model, no GPU.
-final class SafetensorsIOTests: XCTestCase {
+final class SafetensorsIOTests: MLXTestCase {
     func testLoadsAnExtensionlessBlobWithTheSameValues() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("qvu-safetensors-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -44,15 +45,20 @@ final class SafetensorsIOTests: XCTestCase {
         let walker = FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil)
         var offenders: [String] = []
         var scanned = 0
+        var targets = Set<String>()
         while let item = walker?.nextObject() as? URL {
             guard item.pathExtension == "swift", item.lastPathComponent != "SafetensorsIO.swift" else { continue }
             scanned += 1
+            targets.insert(item.deletingLastPathComponent().lastPathComponent)
             let text = try String(contentsOf: item, encoding: .utf8)
             for (n, line) in text.split(separator: "\n", omittingEmptySubsequences: false).enumerated()
             where line.contains("loadArrays(") || line.contains("loadArraysAndMetadata(") {
                 offenders.append("\(item.lastPathComponent):\(n + 1): \(line.trimmingCharacters(in: .whitespaces))")
             }
         }
+        // the walk must cover the image targets too (DRCT / VOSR / Imaging / ImageStages), not only SeedVR2MLX
+        XCTAssertTrue(targets.isSuperset(of: ["SeedVR2MLX", "DRCTMLX", "VOSRMLX", "Imaging", "ImageStages", "QVUStages", "QVUEngine"]),
+                      "scanned targets: \(targets.sorted())")
         XCTAssertGreaterThan(scanned, 10, "the source walk found no files under \(sources.path)")
         XCTAssertEqual(offenders, [], "extension-bound loaders in engine sources")
     }

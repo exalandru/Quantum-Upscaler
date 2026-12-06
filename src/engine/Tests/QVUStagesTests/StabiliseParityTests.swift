@@ -1,4 +1,5 @@
 import Foundation
+import MLXTestSupport
 import XCTest
 import MLX
 import MediaTestSupport
@@ -7,7 +8,7 @@ import SeedVR2MLX
 
 /// The standalone `stabilise` stage and stabilise_frame against the frozen reference goldens (goldens/stabilise): >= 45 dB on the
 /// uint16 frames handed to the encoder, identical frame count / size / codec / done event.
-final class StabiliseParityTests: XCTestCase {
+final class StabiliseParityTests: MLXTestCase {
     func testSplitSigma() throws {
         let meta = try Goldens.meta("stabilise")
         for (k, v) in meta["split_sigma"] as! [String: NSNumber] {

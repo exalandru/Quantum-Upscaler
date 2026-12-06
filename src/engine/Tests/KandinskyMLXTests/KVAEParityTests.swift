@@ -1,3 +1,4 @@
+import MLXTestSupport
 import XCTest
 import MLX
 import KandinskyMLX
@@ -12,7 +13,7 @@ import SeedVR2MLX
 ///   encode moments (range +-15):   max 1.65e-4, mean 1.4e-5   -> 5e-4 / 5e-5
 ///   encode mode / scaled latents:  max 3.1e-5,  mean 1.9e-6   -> 1e-4 / 6e-6
 ///   decode raw / clamped (+-1.3):  max 1.42e-5, mean 2.3e-7   -> 5e-5 / 1e-6
-final class KVAEParityTests: XCTestCase {
+final class KVAEParityTests: MLXTestCase {
     static let encodeMomentsTol: (max: Float, mean: Float) = (5e-4, 5e-5)
     static let encodeModeTol: (max: Float, mean: Float) = (1e-4, 6e-6)
     static let decodeTol: (max: Float, mean: Float) = (5e-5, 1e-6)

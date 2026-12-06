@@ -1,8 +1,9 @@
+import MLXTestSupport
 import XCTest
 import MLX
 @testable import SeedVR2MLX
 
-final class VAEWeightKeysTests: XCTestCase {
+final class VAEWeightKeysTests: MLXTestCase {
     /// The explicit key table must match the checkpoint exactly: nothing missing, nothing silently ignored.
     func testKeyTableEqualsCheckpoint() throws {
         let ws = try WeightStore(safetensors: Paths.vae)

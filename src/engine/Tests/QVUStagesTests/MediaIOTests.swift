@@ -4,12 +4,13 @@ import ImageIO
 import MediaTestSupport
 import MLX
 import VideoToolbox
+import MLXTestSupport
 import XCTest
 @testable import SeedVR2MLX
 
 /// The AVFoundation media layer: decoder regression bound against the frozen reference decode, exact Y'CbCr maths, the `y416` layout,
 /// encoder output (checked with an independent atom reader, not AVFoundation), round trips, audio window, PNG16, refusals.
-final class MediaIOTests: XCTestCase {
+final class MediaIOTests: MLXTestCase {
     static func clip(_ name: String) throws -> String {
         let p = Repo.clips[name]!
         try XCTSkipUnless(FileManager.default.fileExists(atPath: p), "golden clip missing: \(p)")

@@ -1,9 +1,10 @@
+import MLXTestSupport
 import XCTest
 import MLX
 import KandinskyMLX
 
 /// I3: the peak memory of a decode depends on the tile size and the segment, not on the number of frames.
-final class KVAEMemoryTests: XCTestCase {
+final class KVAEMemoryTests: MLXTestCase {
     func peakGB(_ vae: KandinskyVAE, _ z: MLXArray) throws -> Double {
         Memory.clearCache()
         Memory.peakMemory = 0

@@ -1,12 +1,13 @@
 import Foundation
 import MLX
 import MLXRandom
+import MLXTestSupport
 import XCTest
 @testable import SeedVR2MLX
 
 /// `qvu-engine convert` (SeedVR2Converter) on a tiny synthetic checkpoint: deterministic output, the q8 / q6 layout the DiT
 /// loader reads, the manifest, refusal of a wrong key set, no output left behind on failure. No weights needed.
-final class ConverterTests: XCTestCase {
+final class ConverterTests: MLXTestCase {
     let keys = ["blocks.0.attn.proj_qkv.vid.weight", "blocks.0.attn.proj_out.vid.weight", "blocks.0.attn.proj_out.vid.bias",
                 "blocks.0.mlp.vid.proj_in.weight", "vid_in.proj.weight"]
 

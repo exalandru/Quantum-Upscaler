@@ -1,9 +1,10 @@
+import MLXTestSupport
 import XCTest
 @testable import QVUStages
 import SeedVR2MLX
 
 /// Step C1: stage names of model families this build cannot run get an explicit error from the dispatch, never SeedVR2Engine.
-final class FamilyDispatchTests: XCTestCase {
+final class FamilyDispatchTests: MLXTestCase {
     func testKandinskyAndLTXStagesAnswerNotAvailable() {
         for name in ["kandinsky", "ltx"] {
             var events: [String] = []

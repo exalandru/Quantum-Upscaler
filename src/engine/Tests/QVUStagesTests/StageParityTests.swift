@@ -1,6 +1,7 @@
 import CryptoKit
 import ImageIO
 import MediaTestSupport
+import MLXTestSupport
 import XCTest
 import MLX
 import SeedVR2MLX
@@ -56,7 +57,7 @@ struct GoldenFrameSource: FrameSource {
 
 /// Hone network and full stage against the frozen goldens (goldens/hone, the torch fp16 MPS reference run on the original
 /// realesr-general(-wdn)-x4v3 .pth weights): >= 45 dB, with the weights QVU installs (mlx-community/Real-ESRGAN-general-x4v3, fp16).
-final class HoneParityTests: XCTestCase {
+final class HoneParityTests: MLXTestCase {
     /// The named files are exactly the published store blobs, so the parity below is a statement about them.
     func testNamedWeightsAreThePublishedBlobs() throws {
         let w = try HoneWeights.installed()
@@ -146,7 +147,7 @@ final class HoneParityTests: XCTestCase {
 /// The final stage against the frozen reference (goldens/final), fed the golden decoded frames: frames max abs <= 4/65535 and >= 50 dB,
 /// and the written file has the properties the reference's stream summary records (codec, tags, frame count, audio stream and sample count),
 /// read by the independent atom reader.
-final class FinalParityTests: XCTestCase {
+final class FinalParityTests: MLXTestCase {
     func testFinalCases() throws {
         let meta = try Goldens.meta("final")
         for (name, e) in (meta["cases"] as! [String: [String: Any]]).sorted(by: { $0.key < $1.key }) {

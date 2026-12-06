@@ -1,9 +1,10 @@
+import MLXTestSupport
 import XCTest
 import MLX
 import KandinskyMLX
 @testable import SeedVR2MLX
 
-final class KVAEWeightKeysTests: XCTestCase {
+final class KVAEWeightKeysTests: MLXTestCase {
     /// The explicit key table equals the checkpoint: nothing missing, nothing ignored, no key listed twice.
     func testKeyTableEqualsCheckpoint() throws {
         try KPaths.requireVAE()

@@ -1,8 +1,9 @@
+import MLXTestSupport
 import XCTest
 import MLX
 @testable import SeedVR2MLX
 
-final class DiTWeightKeysTests: XCTestCase {
+final class DiTWeightKeysTests: MLXTestCase {
     static let ditURL = URL(fileURLWithPath: ProcessInfo.processInfo.environment["QVU_DIT"] ?? "$QUANTUM_DEV_DATA/QVU/models/SEEDVR2/seedvr2_ema_7b_sharp_fp16.safetensors")
 
     func testKeyTableEqualsCheckpoint() throws {
@@ -17,7 +18,7 @@ final class DiTWeightKeysTests: XCTestCase {
 
 /// Window partition against numz's `make_720Pwindows_bysize` / `make_shifted_...` (counts and shape multisets
 /// were printed from the numz code for these grids).
-final class DiTWindowTests: XCTestCase {
+final class DiTWindowTests: MLXTestCase {
     func shapes(_ t: Int, _ h: Int, _ w: Int, shifted: Bool) -> (Int, [String: Int]) {
         let r = windowRanges(size: (t, h, w), num: (4, 3, 3), shifted: shifted)
         var d: [String: Int] = [:]
@@ -55,7 +56,7 @@ final class DiTWindowTests: XCTestCase {
 
 /// Block-by-block and full-forward parity against numz (bf16) on the small video case `dit_small`
 /// (21 frames at 640x480 -> 6x60x80 latents, 7200 tokens, shifted and unshifted windows, edge windows).
-final class DiTParityTests: XCTestCase {
+final class DiTParityTests: MLXTestCase {
     func loadSmall() throws -> (SeedVR2DiT, [String: MLXArray], [String: MLXArray]) {
         try XCTSkipUnless(FileManager.default.fileExists(atPath: DiTWeightKeysTests.ditURL.path))
         let call = try loadArrays(url: try Paths.golden("dit_small", "dit_call1.safetensors"))

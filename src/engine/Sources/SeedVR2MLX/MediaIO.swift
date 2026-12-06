@@ -222,7 +222,7 @@ public enum MediaIO {
     }
 
     /// 0...1 float -> rgb48le bytes, quantised as media.Encoder.write did: clip, * 65535 + 0.5, truncated.
-    static func rgb48Data(_ x: MLXArray) -> Data {
+    public static func rgb48Data(_ x: MLXArray) -> Data {
         let u = (clip(x.asType(.float32), min: 0, max: 1) * Float(65535) + Float(0.5)).asType(.uint16)
         eval(u)
         return u.asArray(UInt16.self).withUnsafeBufferPointer { Data(buffer: $0) }

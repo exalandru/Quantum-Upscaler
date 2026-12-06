@@ -1,3 +1,4 @@
+import MLXTestSupport
 import XCTest
 import MLX
 import KandinskyMLX
@@ -5,7 +6,7 @@ import SeedVR2MLX
 
 /// Segmentation is a memory knob only: any segment size gives the same result (causal caches carry across segments),
 /// including 16, the reference default, whose first segment boundary x2_21f (6 latent frames) crosses.
-final class KVAESegmentTests: XCTestCase {
+final class KVAESegmentTests: MLXTestCase {
     let tol: Float = 1e-6
 
     func testEncodeSegmentInvariance() throws {

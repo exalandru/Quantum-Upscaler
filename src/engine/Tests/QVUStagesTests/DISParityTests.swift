@@ -1,4 +1,5 @@
 import Foundation
+import MLXTestSupport
 import XCTest
 import MLX
 @testable import QVUStages
@@ -6,7 +7,7 @@ import MLX
 /// The stabiliser's optical flow (port of cv2 5.0 DIS PRESET_MEDIUM) and its building blocks against the frozen reference goldens
 /// (goldens/stabilise pairs, goldens/media syn_u8). Gates: uint8 INTER_AREA bit-exact; DIS flow (half size) mean endpoint
 /// error <= 0.05 px and p99 <= 0.25 px; warped frame and confidence >= 50 dB.
-final class DISParityTests: XCTestCase {
+final class DISParityTests: MLXTestCase {
     static let pairs = ["0_1", "4_0", "4_8", "9_5"]
 
     func u8(_ a: NPYArray) -> [UInt8] { a.data.withUnsafeBytes { Array($0.bindMemory(to: UInt8.self)) } }

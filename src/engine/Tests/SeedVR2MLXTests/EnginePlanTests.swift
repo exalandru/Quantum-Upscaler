@@ -1,8 +1,9 @@
+import MLXTestSupport
 import XCTest
 @testable import SeedVR2MLX
 
 /// Pure planning rules (no GPU).
-final class EnginePlanTests: XCTestCase {
+final class EnginePlanTests: MLXTestCase {
     func testOutputSizeRule() {
         XCTAssertEqual(SeedPlan.shortSide(spec: "x4", width: 854, height: 480), 1920)
         XCTAssertEqual(SeedPlan.shortSide(spec: "2160", width: 854, height: 480), 2160)

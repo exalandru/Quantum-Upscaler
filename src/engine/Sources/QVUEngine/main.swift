@@ -7,9 +7,17 @@
 //        {"cmd":"run","id":"...","job":"<path to stage_job.json>"}   -> events tagged with "id", then done | error | cancelled
 //        {"cmd":"cancel"}   cooperative, between slices / tiles / blocks (the models stay loaded)
 //        {"cmd":"quit"}     exit; EOF on stdin or a vanished parent also ends the process (never an orphan)
+//
+//   qvu-engine image --serve [--idle-exit SEC]   still-image jobs (SeedVR2 / DRCT / VOSR): the image request protocol, one JSON
+//        request per stdin line ({"cmd":"run","id":...,"request":{...}}), unchanged from the former qiu-engine --serve
+//   qvu-engine image --run <request.json>        one image request, exit 0 on done
+//   qvu-engine image --version
+//   qvu-engine convert drct <official.safetensors> <out folder> | convert vosr <official folder> <out folder>
+//        publish-time converters (QuantumPublish); never called by the app
 import Foundation
 import SeedVR2MLX
 import QVUStages
+import ImageStages
 
 SeedVR2Engine.configureMLX()          // before any MLX call
 signal(SIGPIPE, SIG_IGN)
@@ -96,6 +104,57 @@ if args.first == "--serve" {
     exit(0)
 }
 
+/// Thread-safe flag for the `image --run` terminal-event hook (a captured top-level `var` is not allowed in a @Sendable closure).
+final class TerminalFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _value = false
+    var value: Bool { lock.lock(); defer { lock.unlock() }; return _value }
+    func set(_ v: Bool) { lock.lock(); _value = _value || v; lock.unlock() }
+}
+
+func imageUsage() -> Never {
+    FileHandle.standardError.write(Data("usage: qvu-engine image --serve [--idle-exit SEC] | image --run <request.json> | image --version\n".utf8))
+    exit(2)
+}
+
+if args.first == "image" {
+    switch args.dropFirst().first {
+    case "--version":
+        print(imageEngineVersion)
+        exit(0)
+    case "--serve":
+        var idleExit: Double = 900
+        var rest = Array(args.dropFirst(2))
+        while let flag = rest.first {
+            guard flag == "--idle-exit", rest.count >= 2, let seconds = Double(rest[1]), seconds > 0 else { imageUsage() }
+            idleExit = seconds
+            rest.removeFirst(2)
+        }
+        let server = EngineServer(input: StdinLineInput(), output: StdioOutput(), runner: ModelRouter(),
+                                  config: EngineServer.Config(idleExitSeconds: idleExit))
+        exit(server.run())
+    case "--run":
+        guard args.count == 3, let requestData = try? Data(contentsOf: URL(fileURLWithPath: args[2])) else { imageUsage() }
+        // One request through the same server code, fed as a single run command; `exitAfterFirstTerminal` shuts the server down
+        // after the terminal event (an immediate EOF would race the worker and cancel the queued run).
+        let command = #"{"cmd":"run","id":"run","request":"# + String(decoding: requestData, as: UTF8.self) + "}"
+        let input = ScriptedInput()
+        input.push(command)
+        let server = EngineServer(input: input, output: StdioOutput(), runner: ModelRouter(),
+                                  config: EngineServer.Config(exitAfterFirstTerminal: true))
+        let doneFlag = TerminalFlag()
+        server.onTerminal = { _, event in doneFlag.set(event == "done") }
+        _ = server.run()
+        exit(doneFlag.value ? 0 : 1)
+    default:
+        imageUsage()
+    }
+}
+
+if args.first == "convert", args.count > 1, ["drct", "vosr"].contains(args[1]) {
+    exit(EngineConvert.run(arguments: Array(args.dropFirst(1)), output: StdioOutput()))
+}
+
 if args.first == "convert" {
     // Model conversion (tools/publish-seedvr2-weights.sh, which builds the weight repositories the app installs from):
     // bf16 / fp16 DiT safetensors -> MLX affine q8 / q6 + qvu-model.json.
@@ -127,7 +186,7 @@ if args.first == "convert" {
 }
 
 guard args.count == 1, !args[0].hasPrefix("-") else {
-    events.error("usage: qvu-engine <stage_job.json> | --serve | convert ...")
+    events.error("usage: qvu-engine <stage_job.json> | --serve | image ... | convert ...")
     exit(2)
 }
 do {

@@ -1,8 +1,9 @@
+import MLXTestSupport
 import XCTest
 @testable import QVUStages
 
 /// numpy Generator streams reproduced bit-exactly (the base of Hone's grain).
-final class NumpyRandomTests: XCTestCase {
+final class NumpyRandomTests: MLXTestCase {
     func testStandardNormalBitExact() throws {
         let meta = try Goldens.meta("hone_math")
         let normals = meta["normals"] as! [String: [String: Any]]
