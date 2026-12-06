@@ -219,12 +219,21 @@ public struct EffectiveRuntime: Equatable, Sendable {
 }
 
 public enum RuntimeSelection {
+    /// An LTX stage outputs at most this many lines (decision D10).
+    public static let ltxMaxOutputLines = 1080
+
     /// Why a SeedVR2 stage cannot run. There is no fallback engine: the step fails with this message.
     public enum Unavailable: Error, Equatable, LocalizedError {
         case notInstalled(model: String)
         case noEngine
+        /// A Kandinsky / LTX stage: the engines and models are not part of this build yet.
+        case familyNotAvailable(StageKind)
+        /// An LTX stage whose x2 output would exceed `ltxMaxOutputLines` (decision D10).
+        case ltxOutputTooLarge(lines: Int)
         public var errorDescription: String? {
             switch self {
+            case .familyNotAvailable(let k): return "\(k.title) is not available in this build yet: its models are not installable and the engine cannot run it. Remove the stage or use SeedVR2 / Hone."
+            case .ltxOutputTooLarge(let l): return "LTX only upscales ×2 up to \(RuntimeSelection.ltxMaxOutputLines) lines, and this stage would output \(l) lines. Use a smaller input (up to \(RuntimeSelection.ltxMaxOutputLines / 2) lines), or chain Hone, SeedVR2 or Kandinsky for larger sizes."
             case .notInstalled(let m): return "SeedVR2 \(m) is not installed. Install it from Models… in the toolbar (it downloads the weights from Hugging Face)."
             case .noEngine: return "MLX engine (qvu-engine) not found"
             }
@@ -240,5 +249,28 @@ public enum RuntimeSelection {
         if have.contains(p.precision) { return EffectiveRuntime(precision: p.precision, note: nil) }
         let other = have[0]
         return EffectiveRuntime(precision: other, note: "\(p.precision.label) is not installed: using \(other.label)")
+    }
+
+    /// Why `stage` (fed with a picture of `input` size) is refused before any run, or nil. Only the Kandinsky / LTX families can be
+    /// refused here; SeedVR2 and Hone keep their own checks (`resolve`, the Hone install).
+    public static func refusal(of stage: Stage, input: Size) -> Unavailable? {
+        guard stage.enabled else { return nil }
+        switch stage.kind {
+        case .seedvr2, .hone: return nil
+        case .kandinsky: return .familyNotAvailable(.kandinsky)
+        case .ltx:
+            let lines = Resolution.output(of: stage, input: input).h
+            return lines > ltxMaxOutputLines ? .ltxOutputTooLarge(lines: lines) : .familyNotAvailable(.ltx)
+        }
+    }
+
+    /// First stage of a chain that is refused, with its position, following the sizes through the chain (a refusal is final before step 1 runs).
+    public static func firstRefusal(in stages: [Stage], source: Size) -> (index: Int, reason: Unavailable)? {
+        var size = source
+        for (i, st) in stages.enumerated() where st.enabled {
+            if let r = refusal(of: st, input: size) { return (i, r) }
+            size = Resolution.output(of: st, input: size)
+        }
+        return nil
     }
 }

@@ -86,6 +86,9 @@ public enum Estimate {
         case .hone:
             if let c = history.coefficient(.hone) { return .init(seconds: c * Double(frames) * Double(input.pixels), measured: true) }
             return .init(seconds: honeSecondsPerInputPixel * Double(input.pixels) * Double(frames), measured: false)
+        case .kandinsky, .ltx:
+            // No timing model until the engines exist: such a stage is refused before it runs (RuntimeSelection.refusal).
+            return .init(seconds: 0, measured: false)
         }
     }
 

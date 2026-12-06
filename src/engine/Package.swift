@@ -11,6 +11,7 @@ let package = Package(
     products: [
         .library(name: "SeedVR2MLX", targets: ["SeedVR2MLX"]),
         .library(name: "QVUStages", targets: ["QVUStages"]),
+        .library(name: "KandinskyMLX", targets: ["KandinskyMLX"]),
         .executable(name: "qvu-engine", targets: ["QVUEngine"]),
     ],
     dependencies: [
@@ -24,6 +25,17 @@ let package = Package(
                 .product(name: "MLXNN", package: "mlx-swift"),
                 .product(name: "MLXFast", package: "mlx-swift"),
                 .product(name: "MLXRandom", package: "mlx-swift"),
+            ]
+        ),
+        // Kandinsky 6.0 VSR 2.0 (diffusers 12d5c7a): K-VAE now; the latent upscaler, DiT and pipeline land in K2..K4.
+        // Reuses SeedVR2MLX's WeightStore (safetensors loader that fails on unused keys) and parity helpers.
+        .target(
+            name: "KandinskyMLX",
+            dependencies: [
+                "SeedVR2MLX",
+                .product(name: "MLX", package: "mlx-swift"),
+                .product(name: "MLXNN", package: "mlx-swift"),
+                .product(name: "MLXFast", package: "mlx-swift"),
             ]
         ),
         // The non-SeedVR2 stages (Hone, stabilise, final), native ports of the former Python worker.
@@ -49,6 +61,10 @@ let package = Package(
             name: "SeedVR2MLXTests",
             dependencies: ["SeedVR2MLX", "MediaTestSupport", .product(name: "MLX", package: "mlx-swift")],
             exclude: ["Fixtures"]           // key tables, read through #filePath
+        ),
+        .testTarget(
+            name: "KandinskyMLXTests",
+            dependencies: ["KandinskyMLX", "SeedVR2MLX", .product(name: "MLX", package: "mlx-swift")]
         ),
         .testTarget(
             name: "QVUStagesTests",

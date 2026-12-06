@@ -154,6 +154,7 @@ public final class PreviewRenderer: @unchecked Sendable {
         let job = PreviewJob.make(parent: tab.snapshot(), frame: req.frame, order: 0)
         let steps = Steps.steps(for: job)
         var input: (path: String, size: Size) = (job.shotPath, Size(job.info.width, job.info.height))
+        if let r = RuntimeSelection.firstRefusal(in: job.pipeline, source: input.size) { throw StepFailure(message: r.reason.localizedDescription) }
         var total = 0.0
         var estimates: [String: [String: Double]] = [:]
         var last: (Int, Int) = (0, 0)

@@ -370,6 +370,8 @@ public final class QueueController {
         }
         j = job(id)!
         do {
+            // Stages of families this build cannot run are refused before the first step starts (not after a long SeedVR2 stage).
+            if let r = RuntimeSelection.firstRefusal(in: j.pipeline, source: Size(j.info.width, j.info.height)) { throw StepFailure(message: r.reason.localizedDescription) }
             if SystemInfo.freeDiskGB(at: paths.jobsDir) < 3 { throw StepFailure(message: "Scratch volume full (\(paths.home.path): \(String(format: "%.1f", SystemInfo.freeDiskGB(at: paths.jobsDir))) GB free)") }
             for (n, step) in steps.enumerated() where n >= resume {
                 try await runStep(job: job(id)!, step: step, number: n + 1, count: steps.count)

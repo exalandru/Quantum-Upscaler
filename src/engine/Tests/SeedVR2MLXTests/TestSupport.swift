@@ -34,7 +34,9 @@ enum Paths {
         return nil
     }
 
-    static let vae = URL(fileURLWithPath: ProcessInfo.processInfo.environment["QVU_VAE"] ?? "$QUANTUM_DEV_DATA/QVU/models/SEEDVR2/ema_vae_fp16.safetensors")
+    /// Default: the VAE the app installs (exalandru/seedvr2-*-mlx, seedvr2-vae/).
+    static let vae = URL(fileURLWithPath: ProcessInfo.processInfo.environment["QVU_VAE"]
+        ?? NSHomeDirectory() + "/Library/Application Support/com.exalandru.qvu/models/seedvr2-vae/vae.safetensors")
     static let goldens = ProcessInfo.processInfo.environment["QVU_GOLDENS"] ?? "$QUANTUM_DEV_DATA/QVU/goldens"
     static func golden(_ case_: String, _ file: String) throws -> URL {
         let u = URL(fileURLWithPath: "\(goldens)/\(case_)/\(file)")

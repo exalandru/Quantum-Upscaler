@@ -1,6 +1,6 @@
 // qvu-engine: the native QVU stage engine (SeedVR2 on MLX, plus the Hone, stabilise and final stages on MLX / CPU),
 // a separate process (a crash cannot take the UI down). The job's "stage" picks the runner:
-// seedvr2 | hone | stabilise | final.
+// seedvr2 | hone | stabilise | final (kandinsky | ltx are answered with a "not available in this build" error until their engines land).
 //
 //   qvu-engine <stage_job.json>            run one stage job (the app's stage_job.json contract), JSON-line events on stdout
 //   qvu-engine --serve [--idle-exit SEC]   persistent: one JSON request per stdin line, models stay loaded between requests
