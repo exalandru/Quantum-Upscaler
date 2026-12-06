@@ -28,5 +28,7 @@ app: engine
 	cp Sources/QVUCore/Resources/text_pos.safetensors Sources/QVUCore/Resources/quantum-requirements.json \
 	   Sources/QVUCore/Resources/THIRD-PARTY-NOTICES.md "$(APP)/Contents/Resources/"
 	cp $(ROOT)/assets/icons/icon.icns "$(APP)/Contents/Resources/AppIcon.icns"
+	# The QuantumKit packages' resources (QuantumModels: the suite icons; QuantumUI) are read through their SwiftPM resource bundles.
+	cp -R "$$(swift build -c release --show-bin-path)"/QuantumKit_*.bundle "$(APP)/Contents/Resources/"
 	codesign --force --deep -s - "$(APP)"
 	@echo "built $(APP)"

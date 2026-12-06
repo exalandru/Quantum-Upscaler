@@ -304,11 +304,11 @@ struct StageCard: View {
                 if let problem = app.queue.runtimeProblem(of: stage) {
                     Hint(text: problem, color: Theme.warn)
                     if app.queue.paths.mlxEngineAvailable {
-                        Button("Install SeedVR2 \(s.model.label)…") { app.openInstallSheet(model: s.model) }.buttonStyle(QVUButtonStyle(height: 26))
+                        Button("Install SeedVR2 \(s.model.label)…") { app.openModels(forSeedVR2: s.model, precision: nil) }.buttonStyle(QVUButtonStyle(height: 26))
                     }
                 } else if let n = app.queue.effectiveRuntime(of: stage)?.note {
                     Hint(text: n, color: Theme.warn)
-                    Button("Install \(s.precision.label)…") { app.openInstallSheet(model: s.model, precision: s.precision) }.buttonStyle(QVUButtonStyle(height: 26))
+                    Button("Install \(s.precision.label)…") { app.openModels(forSeedVR2: s.model, precision: s.precision) }.buttonStyle(QVUButtonStyle(height: 26))
                 }
                 else { Hint(text: "MLX; the DiT is freed before the decode", color: Theme.muted) }
             }

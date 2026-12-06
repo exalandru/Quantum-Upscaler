@@ -1,141 +1,91 @@
 import Foundation
+import QuantumModels
 import QuantumStore
 
-// MARK: - Disk check, progress, errors
+// MARK: - What a step needs
 
-public struct InstallDiskCheck: Equatable, Sendable {
-    public var volumeName: String
-    public var freeBytes: Int64
-    /// Still to download (what the target needs and the store does not hold yet).
-    public var downloadBytes: Int64
-    /// What the target occupies once installed.
-    public var resultBytes: Int64
-    public var neededBytes: Int64 { downloadBytes }
-    public var hasEnoughSpace: Bool { freeBytes >= neededBytes }
-    public var shortfallBytes: Int64 { max(0, neededBytes - freeBytes) }
+/// The models one engine step reads: a SeedVR2 model at a precision (one store model), or Hone (two store models).
+public enum ModelNeed: Hashable, Sendable {
+    case seedvr2(SeedModel, SeedPrecision)
+    case hone
 
-    /// `root` is a folder of the volume the store writes to (the store root).
-    public static func evaluate(_ target: InstallTarget, models: InstalledModels, root: URL, freeBytes: Int64? = nil) -> InstallDiskCheck {
-        let missing = target.keys.filter { !models.installed.contains($0) }
-        let download = missing.reduce(Int64(0)) { $0 + (models.catalogueBytes[$1] ?? 0) }
-        let result = target.keys.reduce(Int64(0)) { $0 + (models.catalogueBytes[$1] ?? 0) }
-        return InstallDiskCheck(volumeName: volumeName(root), freeBytes: freeBytes ?? Self.freeBytes(root), downloadBytes: download, resultBytes: result)
-    }
-
-    static func existing(_ u: URL) -> URL {
-        var c = u
-        while !FileManager.default.fileExists(atPath: c.path), c.pathComponents.count > 1 { c.deleteLastPathComponent() }
-        return c
-    }
-    public static func freeBytes(_ u: URL) -> Int64 {
-        (try? existing(u).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage) ?? 0
-    }
-    public static func volumeName(_ u: URL) -> String {
-        (try? existing(u).resourceValues(forKeys: [.volumeNameKey]).volumeName) ?? "disk"
-    }
-}
-
-public enum InstallPhase: String, Equatable, Sendable {
-    case checkingDisk, downloading, verifying, cleaningUp, completed, cancelled, failed
-}
-
-public struct InstallProgress: Equatable, Sendable {
-    public var target: InstallTarget
-    public var phase: InstallPhase
-    public var downloadedBytes: Int64 = 0
-    public var downloadTotalBytes: Int64 = 0
-    public var currentFile: String = ""
-    public var bytesPerSecond: Double = 0
-    public var verifyFraction: Double = 0
-
-    public init(target: InstallTarget, phase: InstallPhase) { self.target = target; self.phase = phase }
-
-    /// 0...1 for one bar. The store checks every file's SHA-256 while it downloads, so there is no separate verify share.
-    public var overallFraction: Double {
-        let dl = downloadTotalBytes > 0 ? min(1, Double(downloadedBytes) / Double(downloadTotalBytes)) : 1
-        switch phase {
-        case .checkingDisk: return 0
-        case .downloading: return dl
-        case .verifying: return 1
-        case .cleaningUp, .completed: return 1
-        case .cancelled, .failed: return 0
-        }
-    }
-}
-
-public enum InstallError: Error, LocalizedError, Equatable {
-    case alreadyInstalling(String)
-    case insufficientDiskSpace(needed: Int64, free: Int64, volume: String)
-    case notInCatalogue(String)
-    case cancelled
-
-    public var errorDescription: String? {
+    /// The store models, in the order the engine reads them.
+    public var modelIds: [String] {
         switch self {
-        case .alreadyInstalling(let t): return "\(t) is being installed; one install runs at a time"
-        case .insufficientDiskSpace(let n, let f, let v):
-            return String(format: "Not enough space on %@: %.1f GB needed, %.1f GB free", v, Double(n) / 1e9, Double(f) / 1e9)
-        case .notInCatalogue(let m): return "\(m) is not in the model catalogue (refresh the catalogue and try again)"
-        case .cancelled: return "Installation cancelled (the download resumes next time)"
+        case .seedvr2(let m, _): [StoreModels.seedvr2(m)]
+        case .hone: [StoreModels.honeGeneral, StoreModels.honeDenoise]
+        }
+    }
+    public var variant: Variant {
+        switch self {
+        case .seedvr2(_, let p): p.variant
+        case .hone: .native
+        }
+    }
+    public var keys: [ModelKey] { modelIds.map { ModelKey(modelId: $0, variant: variant) } }
+    public var title: String {
+        switch self {
+        case .seedvr2(let m, let p): "SeedVR2 \(m.label) \(p.label)"
+        case .hone: "Hone 1.0 (Real-ESRGAN)"
+        }
+    }
+    public func isInstalled(in m: InstalledModels) -> Bool { keys.allSatisfy { m.installed.contains($0) } }
+
+    /// The models a stage reads, or nil for a stage with no store model (Kandinsky, LTX: not installable yet).
+    public static func of(_ stage: Stage) -> ModelNeed? {
+        switch stage.kind {
+        case .seedvr2: .seedvr2(stage.seedvr2.model, stage.seedvr2.precision)
+        case .hone: .hone
+        default: nil
         }
     }
 }
 
-/// Why a model cannot be handed to a job.
 public enum ModelSourceError: Error, LocalizedError, Equatable {
     case notInstalled(String)
     /// The manifest of an installed model records other DiT bits than the precision the job asks for.
     case quantisationMismatch(String, jobBits: Int, manifestBits: Int?)
+    case notInCatalogue(String)
+    /// The store asks for the license to be accepted first: Models… shows the step.
+    case licenseNotAccepted(String)
+    /// The store refused the install before it started (space, catalogue offline).
+    case refused(String, String)
+    case failed(String, String)
+
     public var errorDescription: String? {
         switch self {
         case .notInstalled(let t): return "\(t) is not installed. Install it from Models… in the toolbar."
         case .quantisationMismatch(let t, let job, let manifest):
             return "\(t) is recorded as \(manifest.map { "\($0)-bit" } ?? "unquantised") in the store, not \(job)-bit. Reinstall it from Models…"
+        case .notInCatalogue(let t): return "\(t) is not in the model catalogue (refresh the catalogue and try again)"
+        case .licenseNotAccepted(let t): return "\(t) needs its license accepted: open Models… and Get it there."
+        case .refused(let t, let why): return "\(t) was not installed: \(why)"
+        case .failed(let t, let why): return "\(t) could not be installed: \(why)"
         }
     }
 }
 
-// MARK: - What a job needs
-
-/// The models one engine step reads.
-public enum ModelNeed: Hashable, Sendable {
-    case seedvr2(SeedModel, SeedPrecision)
-    case hone
-
-    var title: String { InstallTarget(self).title }
-    var keys: [ModelKey] { InstallTarget(self).keys }
-}
-
-extension InstallTarget {
-    init(_ n: ModelNeed) { switch n { case .seedvr2(let m, let p): self = .seedvr2(m, p); case .hone: self = .hone } }
-}
+// MARK: - Job leases
 
 /// Resolved model files of one job step, under store leases that hold until `release()`. A lease keeps the store's garbage
 /// collection (and another app's removal of the model) from deleting the blobs while the engine reads them.
 public final class JobLease: @unchecked Sendable {
-    private let store: ModelStore
-    private let lock = NSLock()
-    private var held: [ModelKey: ResolvedModel] = [:]
-    private var released = false
+    private let leases: [ModelLease]
 
-    init(store: ModelStore) { self.store = store }
+    init(_ leases: [ModelLease]) { self.leases = leases }
 
     /// Number of models still under lease.
-    public var heldCount: Int { lock.withLock { held.count } }
+    public var heldCount: Int { leases.reduce(0) { $0 + $1.heldCount } }
 
-    func add(_ key: ModelKey, _ r: ResolvedModel) { lock.withLock { held[key] = r } }
-
-    private func resolved(_ key: ModelKey) throws -> ResolvedModel {
-        guard let r = lock.withLock({ held[key] }) else { throw ModelSourceError.notInstalled(key.modelId) }
-        return r
+    private func resolved(_ modelId: String, _ variant: Variant, _ title: String) throws -> ResolvedModel {
+        for l in leases { if let r = try? l.resolved(modelId, variant) { return r } }
+        throw ModelSourceError.notInstalled(title)
     }
-
-    private func url(_ key: ModelKey, _ path: String) throws -> URL { try resolved(key).url(for: path) }
 
     /// DiT and VAE files of a SeedVR2 model at a precision, and the DiT quantisation a job must name: `bits` from the precision
     /// (the store variant), `groupSize` from the published manifest, which must record the same bits.
     public func seedvr2(_ m: SeedModel, _ p: SeedPrecision) throws -> (dit: URL, vae: URL, bits: Int, groupSize: Int) {
-        let key = ModelKey(StoreModels.seedvr2(m), p.variant)
-        let r = try resolved(key)
+        let r = try resolved(StoreModels.seedvr2(m), p.variant, "SeedVR2 \(m.label) \(p.label)")
         guard let q = r.manifest.quantization, q.bits == p.bits else {
             throw ModelSourceError.quantisationMismatch(m.label, jobBits: p.bits, manifestBits: r.manifest.quantization?.bits)
         }
@@ -144,45 +94,37 @@ public final class JobLease: @unchecked Sendable {
 
     /// The two Hone weight files: `general` (x4v3) and `denoise` (wdn x4v3).
     public func hone() throws -> (weights: URL, wdn: URL) {
-        (try url(ModelKey(StoreModels.honeGeneral, .native), StoreModels.honePath),
-         try url(ModelKey(StoreModels.honeDenoise, .native), StoreModels.honePath))
+        (try resolved(StoreModels.honeGeneral, .native, "Hone 1.0 (Real-ESRGAN)").url(for: StoreModels.honePath),
+         try resolved(StoreModels.honeDenoise, .native, "Hone 1.0 (Real-ESRGAN)").url(for: StoreModels.honePath))
     }
 
     /// Releases every lease taken for this job. Safe to call twice.
     public func release() async {
-        let items: [ResolvedModel] = lock.withLock {
-            if released { return [] }
-            released = true
-            let all = Array(held.values); held = [:]; return all
-        }
-        for r in items { try? await store.release(r) }
+        for l in leases { await l.release() }
     }
 }
 
 // MARK: - ModelSource
 
-/// QVU's single door to model files: the shared QuantumStore. Catalogue refresh, installed state, install with progress and
-/// cancel, removal, and per-job resolution under leases. Nothing else in the app opens a model file.
-public final class ModelSource: @unchecked Sendable {
-    /// The id QVU has in the Portal's apps catalogue (`apps.json`): requirements and leases are recorded under it.
-    public static let appId = "qvu"
+/// QVU's door to the shared model store: the app's `AppModels` (the Models sheet, installs, removal, licences) and the
+/// per-job resolution under leases. Nothing else in the app opens a model file.
+@MainActor
+public final class ModelSource {
+    /// QVU's Models controller: the sheet's model, the requirement key `com.exalandru.qvu`, the store.
+    public let models: AppModels
+    private let queuedJobs: QueuedJobCounter
 
-    public let store: ModelStore
-    public let transport: any BlobTransport
-    public let catalogueClient: CatalogueClient
-    public let requirements: AppRequirements
-    private let acceptLicense: @Sendable (LicensePrompt) async -> Bool
+    /// Queued jobs that read the given store models (the remove dialog says how many will ask again). Set by the queue.
+    public func setQueuedJobCounter(_ count: @escaping @MainActor ([String]) -> Int) { queuedJobs.count = count }
 
-    private let lock = NSLock()
-    private var state = InstalledModels()
-    private var activeTarget: InstallTarget?
-    private var installTask: Task<Void, Error>?
-
-    public init(store: ModelStore, transport: any BlobTransport, catalogueClient: CatalogueClient = CatalogueClient(),
-                requirements: AppRequirements = ModelSource.bundledRequirements(),
-                acceptLicense: @escaping @Sendable (LicensePrompt) async -> Bool = { _ in false }) {
-        self.store = store; self.transport = transport; self.catalogueClient = catalogueClient
-        self.requirements = requirements; self.acceptLicense = acceptLicense
+    public init(store: ModelStore, transport: any BlobTransport, requirements: AppRequirements = ModelSource.bundledRequirements(),
+                freeSpace: @escaping @Sendable (URL) -> Int64 = { VolumeInfo.read(at: AppModels.existingAncestor($0)).freeBytes ?? 0 }) {
+        let counter = QueuedJobCounter()
+        self.queuedJobs = counter
+        self.models = AppModels(app: .qvu, requirements: requirements, store: store, transport: transport,
+                                recommend: { ModelSource.recommendedVariant($0) },
+                                freeSpace: freeSpace,
+                                jobsUsing: { ids in counter.count(ids) })
     }
 
     /// The development store (plan D5): `QP_STORE_ROOT`, else `$QUANTUM_DEV_DATA/QuantumStore`, the same root the Portal uses.
@@ -200,135 +142,81 @@ public final class ModelSource: @unchecked Sendable {
         return r
     }
 
-    public var storeRoot: URL { store.layout.root }
+    /// The precision this Mac should use for a SeedVR2 catalogue entry (`InstallRecommendation`); nil for other models.
+    nonisolated static func recommendedVariant(_ e: CatalogueEntry) -> Variant? {
+        guard let m = SeedModel.allCases.first(where: { StoreModels.seedvr2($0) == e.modelId }) else { return nil }
+        return InstallRecommendation.evaluate(model: m, ramGB: MemoryModel.physicalMemoryGB).recommended.variant
+    }
 
-    /// What the store holds for QVU as of the last `reload()`.
-    public var installed: InstalledModels { lock.withLock { state } }
-    public var installing: InstallTarget? { lock.withLock { activeTarget } }
+    public var storeRoot: URL { models.store.layout.root }
+    public var isInstalling: Bool { models.isInstalling }
 
-    func requirement(_ modelId: String) -> AppRequirement? { requirements.models.first { $0.modelId == modelId } }
-
-    // MARK: state
-
-    /// Re-reads `installs.json` and the cached catalogue.
-    @discardableResult
-    public func reload() async -> InstalledModels {
-        let installs = (try? await store.installs()) ?? Installs(requirements: [], installed: [])
-        let catalogue = try? await catalogueClient.cached(store: store)
+    /// What the store holds for QVU: the rows of the Models controller that are installed for QVU, with the catalogue sizes.
+    public var installed: InstalledModels {
         var keys = Set<ModelKey>()
-        for req in installs.requirements where req.app == Self.appId {
-            if installs.installed.contains(where: { $0.modelId == req.modelId && $0.variant == req.variant && $0.release >= req.minRelease }) {
-                keys.insert(ModelKey(req.modelId, req.variant))
-            }
+        for row in models.rows {
+            guard let v = row.installedVariant else { continue }
+            for id in row.modelIds { keys.insert(ModelKey(modelId: id, variant: v)) }
         }
         var bytes: [ModelKey: Int64] = [:]
-        for e in catalogue?.models ?? [] {
-            for (v, cv) in e.variants {
-                if let variant = Variant(rawValue: v), let b = cv.totalBytes ?? cv.estimatedBytes { bytes[ModelKey(e.modelId, variant)] = b }
+        for e in models.catalogue?.models ?? [] {
+            for (raw, cv) in e.variants {
+                guard let v = Variant(rawValue: raw), let b = cv.totalBytes ?? cv.estimatedBytes else { continue }
+                bytes[ModelKey(modelId: e.modelId, variant: v)] = b
             }
         }
-        let s = InstalledModels(installed: keys, catalogueBytes: bytes)
-        lock.withLock { state = s }
-        return s
+        return InstalledModels(installed: keys, catalogueBytes: bytes)
     }
 
-    /// Fetches the catalogue (rollback-protected by the store) and reloads the state.
-    @discardableResult
-    public func refreshCatalogue() async throws -> Catalogue {
-        let c = try await catalogueClient.refresh(store: store, transport: transport)
-        await reload()
-        return c
-    }
+    public func start() async { await models.start() }
+    public func refreshCatalogue() async { await models.refreshCatalogue() }
+    @discardableResult public func reload() async -> InstalledModels { await models.reload(); return installed }
 
-    private func catalogue(containing ids: [String]) async throws -> Catalogue {
-        if let c = try await catalogueClient.cached(store: store), ids.allSatisfy({ id in c.models.contains { $0.modelId == id } }) { return c }
-        return try await refreshCatalogue()
-    }
+    /// The Models row of a need (the group row for Hone, the model's own row for SeedVR2).
+    public func row(for need: ModelNeed) -> ModelRow? { models.rows.first { $0.modelIds.contains(need.modelIds[0]) } }
 
     // MARK: install
 
-    /// Installs `target` (a SeedVR2 model at a precision, or both Hone models). One install at a time. Progress is bytes over
-    /// the catalogue sizes of the models still missing. Cancel stops the transfer (`cancelInstall()` or cancelling the caller);
-    /// the store keeps the partial blob for the resume and records no requirement for an unfinished model.
-    public func install(_ target: InstallTarget, freeBytes: Int64? = nil, onProgress: (@Sendable (InstallProgress) -> Void)? = nil) async throws {
-        try lock.withLock {
-            if let a = activeTarget { throw InstallError.alreadyInstalling(a.title) }
-            activeTarget = target
+    /// Installs `need` at its variant through the shared store and returns when it is installed; it waits for another install
+    /// to end first. `onProgress` gets the fraction (0...1) of this install about five times a second. Cancelling the caller
+    /// cancels the transfer; the store keeps the partial download and the next install resumes there.
+    public func install(_ need: ModelNeed, onProgress: (@MainActor (Double) -> Void)? = nil) async throws {
+        while models.isInstalling { try await Task.sleep(nanoseconds: 200_000_000) }
+        if need.isInstalled(in: installed) { onProgress?(1); return }
+        guard var target = self.row(for: need) else { throw ModelSourceError.notInCatalogue(need.title) }
+        if !target.inCatalogue { await models.refreshCatalogue(); target = self.row(for: need) ?? target }
+        let rowId = target.id
+        models.select(rowId, need.variant)
+        models.get(rowId)
+        // `get` either starts the transfer, or records why it did not (space, catalogue, licence). A licence step appears after
+        // the license text is read, so wait for whichever comes first.
+        var spins = 0
+        while spins < 100, !(models.isInstalling || models.licenseRequest != nil || models.activities[rowId] != nil || need.isInstalled(in: installed)) {
+            try await Task.sleep(nanoseconds: 20_000_000); spins += 1
         }
-        let task = Task { try await self.performInstall(target, freeBytes: freeBytes, onProgress: onProgress) }
-        lock.withLock { installTask = task }
-        defer { lock.withLock { activeTarget = nil; installTask = nil } }
-        try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
-    }
-
-    public func cancelInstall() { lock.withLock { installTask }?.cancel() }
-
-    /// Installs Hone when it is missing (the first Hone step does this; 5 MB). Waits for another install to finish first.
-    public func ensureHone(onProgress: (@Sendable (InstallProgress) -> Void)? = nil) async throws {
-        while installing != nil && !installed.honeInstalled { try await Task.sleep(nanoseconds: 200_000_000) }
-        if !installed.honeInstalled { try await install(.hone, onProgress: onProgress) }
-    }
-
-    private func performInstall(_ target: InstallTarget, freeBytes: Int64?, onProgress: (@Sendable (InstallProgress) -> Void)?) async throws {
-        var prog = InstallProgress(target: target, phase: .checkingDisk)
-        func report(_ p: InstallPhase) { prog.phase = p; onProgress?(prog) }
-        report(.checkingDisk)
         do {
-            var models = await reload()
-            if target.isInstalled(models) { report(.completed); return }
-            let cat = try await catalogue(containing: target.keys.map(\.modelId))
-            models = await reload()
-            let missing = target.keys.filter { !models.installed.contains($0) }
-            let check = InstallDiskCheck.evaluate(target, models: models, root: storeRoot, freeBytes: freeBytes)
-            guard check.hasEnoughSpace else {
-                throw InstallError.insufficientDiskSpace(needed: check.neededBytes, free: check.freeBytes, volume: check.volumeName)
+            while models.isInstalling {
+                if case .downloading(let d)? = models.activities[rowId] { onProgress?(d.fraction) }
+                try await Task.sleep(nanoseconds: 200_000_000)
             }
-            let total = missing.reduce(Int64(0)) { $0 + (models.catalogueBytes[$1] ?? 0) }
-            prog.downloadTotalBytes = total
-            report(.downloading)
-            let started = Date()
-            var finished: Int64 = 0
-            for key in missing {
-                try Task.checkCancellation()
-                guard let entry = cat.models.first(where: { $0.modelId == key.modelId }), entry.variants[key.variant.rawValue] != nil else {
-                    throw InstallError.notInCatalogue("\(key.modelId) \(key.variant.rawValue)")
-                }
-                let minRelease = requirement(key.modelId)?.minRelease ?? 1
-                let base = finished, shared = prog
-                _ = try await store.install(entry: entry, variant: key.variant, app: Self.appId, minRelease: minRelease,
-                                            transport: transport, acceptLicense: acceptLicense) { p in
-                    var q = shared
-                    q.downloadedBytes = min(total, base + p.bytesDone)
-                    q.currentFile = p.path
-                    let dt = Date().timeIntervalSince(started)
-                    q.bytesPerSecond = dt > 0.2 ? Double(q.downloadedBytes) / dt : 0
-                    onProgress?(q)
-                }
-                finished += models.catalogueBytes[key] ?? 0
-                prog.downloadedBytes = min(total, finished)
-            }
-            await reload()
-            prog.downloadedBytes = total
-            report(.completed)
         } catch {
-            let cancelled = error is CancellationError || (error as? InstallError) == .cancelled || Task.isCancelled
-            await reload()
-            report(cancelled ? .cancelled : .failed)
-            if cancelled { throw InstallError.cancelled }
+            models.cancel(); await models.waitForInstall()
             throw error
         }
+        if need.isInstalled(in: installed) { onProgress?(1); return }
+        if models.licenseRequest != nil { throw ModelSourceError.licenseNotAccepted(need.title) }
+        switch models.activities[rowId] {
+        case .issue(.notEnoughSpace(let needed, let free, let volume))?:
+            throw ModelSourceError.refused(need.title, "not enough space on \(volume): \(ModelsFormat.bytes(needed)) needed, \(ModelsFormat.bytes(free)) free")
+        case .issue(.notInCatalogue)?: throw ModelSourceError.notInCatalogue(need.title)
+        case .issue(.failed(let m))?: throw ModelSourceError.failed(need.title, m)
+        default: throw ModelSourceError.refused(need.title, models.canDownload ? "the install stopped" : "the model catalogue is offline")
+        }
     }
 
-    // MARK: remove
-
-    /// Removes QVU's requirement of every model of `target`, then collects garbage: the blobs nothing else (another app, a live
-    /// lease) needs are deleted. Returns the bytes the collection freed.
-    @discardableResult
-    public func remove(_ target: InstallTarget) async throws -> Int64 {
-        for k in target.keys { try await store.removeRequirement(app: Self.appId, modelId: k.modelId, variant: k.variant) }
-        let report = try await store.collectGarbage()
-        await reload()
-        return report.removedBlobBytes
+    /// Installs Hone when it is missing (the first Hone step does this; 5 MB).
+    public func ensureHone(onProgress: (@MainActor (Double) -> Void)? = nil) async throws {
+        try await install(.hone, onProgress: onProgress)
     }
 
     // MARK: acquire
@@ -336,24 +224,25 @@ public final class ModelSource: @unchecked Sendable {
     /// Resolves every model of `needs` under a store lease, all or nothing. The caller keeps the returned lease for the whole
     /// step and calls `release()` when the step ends, is cancelled or fails.
     public func acquire(_ needs: [ModelNeed]) async throws -> JobLease {
-        let lease = JobLease(store: store)
+        var leases: [ModelLease] = []
         do {
             for need in needs {
-                for key in need.keys {
-                    do {
-                        lease.add(key, try await store.resolve(modelId: key.modelId, variant: key.variant, app: Self.appId))
-                    } catch let e as StoreError {
-                        switch e {
-                        case .notRequired, .notInstalled: throw ModelSourceError.notInstalled(need.title)
-                        default: throw e
-                        }
-                    }
+                do {
+                    leases.append(try await models.acquire(modelIds: need.modelIds, variant: need.variant))
+                } catch is ModelAcquireError {
+                    throw ModelSourceError.notInstalled(need.title)
                 }
             }
         } catch {
-            await lease.release()
+            for l in leases { await l.release() }
             throw error
         }
-        return lease
+        return JobLease(leases)
     }
+}
+
+/// Holds the queue's job counter so the Models controller (created before the queue) can ask it.
+@MainActor
+final class QueuedJobCounter {
+    var count: @MainActor ([String]) -> Int = { _ in 0 }
 }

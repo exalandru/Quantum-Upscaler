@@ -1,4 +1,5 @@
 import Foundation
+import QuantumModels
 import QuantumStore
 
 /// Weight precision of the SeedVR2 DiT: MLX affine quantisation of the block Linear weights, group size 64. Each case is a
@@ -14,12 +15,9 @@ public enum SeedPrecision: String, Codable, Sendable, CaseIterable {
 
 // MARK: - Store identity
 
-/// One installable unit of the store: a model at a variant.
-public struct ModelKey: Hashable, Sendable, Comparable {
-    public var modelId: String
-    public var variant: Variant
-    public init(_ modelId: String, _ variant: Variant) { self.modelId = modelId; self.variant = variant }
-    public static func < (a: ModelKey, b: ModelKey) -> Bool { (a.modelId, a.variant.rawValue) < (b.modelId, b.variant.rawValue) }
+extension ModelKey {
+    /// A model at a variant (`ModelKey(modelId:variant:)` in QuantumModels).
+    public init(_ modelId: String, _ variant: Variant) { self.init(modelId: modelId, variant: variant) }
 }
 
 /// The catalogue ids QVU uses and the logical paths of their published layout (store spec §2.1).
@@ -48,31 +46,11 @@ public enum ModelCatalogue {
     }
 }
 
-// MARK: - What can be installed
-
-/// What can be installed: a SeedVR2 model at one precision, or Hone (two store models).
-public enum InstallTarget: Equatable, Hashable, Sendable {
-    case seedvr2(SeedModel, SeedPrecision)
-    case hone
-
-    public var id: String {
-        switch self { case .seedvr2(let m, let p): "\(StoreModels.seedvr2(m))-\(p.rawValue)"; case .hone: "hone" }
-    }
-    public var title: String {
-        switch self { case .seedvr2(let m, let p): "SeedVR2 \(m.label) \(p.label)"; case .hone: "Hone 1.0 (Real-ESRGAN)" }
-    }
-    /// The store models this target consists of.
-    public var keys: [ModelKey] {
-        switch self {
-        case .seedvr2(let m, let p): [ModelKey(StoreModels.seedvr2(m), p.variant)]
-        case .hone: [ModelKey(StoreModels.honeGeneral, .native), ModelKey(StoreModels.honeDenoise, .native)]
-        }
-    }
-    public func isInstalled(_ models: InstalledModels) -> Bool { keys.allSatisfy { models.installed.contains($0) } }
-}
+// MARK: - What the app has installed
 
 /// A snapshot of what the store holds for QVU: the (model, variant) pairs QVU requires AND that are installed at the required
-/// release, with their catalogue sizes. Built by `ModelSource.reload()`; synchronous readers (views, runtime selection) use it.
+/// release, with their catalogue sizes. Derived from the Models controller (`ModelSource.installed`); synchronous readers
+/// (views, runtime selection) use it.
 public struct InstalledModels: Equatable, Sendable {
     public var installed: Set<ModelKey>
     /// Download size of each (model, variant) as the catalogue states it (`totalBytes`).
@@ -85,7 +63,7 @@ public struct InstalledModels: Equatable, Sendable {
     public func ditInstalled(_ m: SeedModel, _ p: SeedPrecision) -> Bool { installed.contains(ModelKey(StoreModels.seedvr2(m), p.variant)) }
     /// A SeedVR2 variant carries its VAE: installed means runnable.
     public var vaeInstalled: Bool { installed.contains { $0.modelId.hasPrefix("seedvr2-") } }
-    public var honeInstalled: Bool { InstallTarget.hone.isInstalled(self) }
+    public var honeInstalled: Bool { ModelNeed.hone.isInstalled(in: self) }
 
     /// Precisions that can run.
     public func precisions(for m: SeedModel) -> [SeedPrecision] { SeedPrecision.allCases.filter { ditInstalled(m, $0) } }
@@ -96,8 +74,8 @@ public struct InstalledModels: Equatable, Sendable {
     }
 
     public func bytes(_ m: SeedModel, _ p: SeedPrecision) -> Int64? { catalogueBytes[ModelKey(StoreModels.seedvr2(m), p.variant)] }
-    public func bytes(of t: InstallTarget) -> Int64? {
-        let all = t.keys.map { catalogueBytes[$0] }
+    public func bytes(of n: ModelNeed) -> Int64? {
+        let all = n.keys.map { catalogueBytes[$0] }
         return all.contains(where: { $0 == nil }) ? nil : all.reduce(0) { $0 + $1! }
     }
     /// Catalogue size of everything installed (a VAE shared by several SeedVR2 variants is counted once per variant).

@@ -1,5 +1,6 @@
 import XCTest
 import os
+import QuantumModels
 @testable import QVUCore
 
 private func tmp() -> URL { FileManager.default.temporaryDirectory.appendingPathComponent("qvu-v4-\(UUID().uuidString)") }
@@ -77,7 +78,7 @@ final class RuntimeSelectionTests: XCTestCase {
         let s = SystemInfo.modelStatus(models: m)[0]
         XCTAssertTrue(s.present); XCTAssertEqual(s.detail, "3B q6, 7B sharp q8+q6")
         XCTAssertEqual(s.bytes, 3_000_000)
-        m.installed.formUnion(InstallTarget.hone.keys)
+        m.installed.formUnion(ModelNeed.hone.keys)
         XCTAssertEqual(SystemInfo.modelStatus(models: m)[0].detail, "3B q6, 7B sharp q8+q6, Hone")
         // one of the two Hone models alone is not Hone
         var half = InstalledModels(installed: [ModelKey("realesr-general-x4v3", .native)])

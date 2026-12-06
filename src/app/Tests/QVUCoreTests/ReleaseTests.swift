@@ -1,4 +1,5 @@
 import XCTest
+import QuantumModels
 import QuantumStore
 @testable import QVUCore
 
@@ -78,22 +79,12 @@ final class RecommendationTests: XCTestCase {
         XCTAssertEqual(r.options.map(\.diskBytes), [4_162_022_428, 0, 2_496_752_012])      // q6 unknown here: 0, the sheet says so
     }
 
-    func testProgressFractionRunsFromZeroToOne() {
-        var p = QVUCore.InstallProgress(target: .seedvr2(.b3, .q6), phase: .downloading)
-        p.downloadTotalBytes = 100; p.downloadedBytes = 50
-        let a = p.overallFraction
-        p.downloadedBytes = 100
-        let b = p.overallFraction
-        p.phase = .completed
-        XCTAssertLessThan(a, b); XCTAssertEqual(b, 1); XCTAssertEqual(p.overallFraction, 1)
-        p.phase = .failed; XCTAssertEqual(p.overallFraction, 0)
-    }
-
-    func testInstallTargetsMapToStoreModels() {
-        XCTAssertEqual(InstallTarget.seedvr2(.b7sharp, .q4).keys, [ModelKey("seedvr2-7b-sharp", .q4)])
-        XCTAssertEqual(InstallTarget.seedvr2(.b3, .q8).keys, [ModelKey("seedvr2-3b", .q8)])
-        XCTAssertEqual(InstallTarget.hone.keys, [ModelKey("realesr-general-x4v3", .native), ModelKey("realesr-general-wdn-x4v3", .native)])
-        XCTAssertEqual(InstallTarget.seedvr2(.b3, .q6).id, "seedvr2-3b-q6")
+    func testModelNeedsMapToStoreModels() {
+        XCTAssertEqual(ModelNeed.seedvr2(.b7sharp, .q4).keys, [ModelKey(modelId: "seedvr2-7b-sharp", variant: .q4)])
+        XCTAssertEqual(ModelNeed.seedvr2(.b3, .q8).keys, [ModelKey(modelId: "seedvr2-3b", variant: .q8)])
+        XCTAssertEqual(ModelNeed.hone.keys, [ModelKey(modelId: "realesr-general-x4v3", variant: .native), ModelKey(modelId: "realesr-general-wdn-x4v3", variant: .native)])
+        XCTAssertEqual(ModelNeed.seedvr2(.b3, .q6).variant, .q6)
+        XCTAssertEqual(ModelNeed.hone.title, "Hone 1.0 (Real-ESRGAN)")
     }
 }
 
@@ -116,7 +107,7 @@ final class HoneAutoInstallTests: XCTestCase {
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: eng.path)
         paths.mlxEngine = eng
         let env = try await TestStoreEnv.make(); defer { env.cleanUp() }
-        _ = try await env.source.refreshCatalogue()
+        await env.source.refreshCatalogue()
         let q = QueueController(paths: paths, models: env.source)
         q.freeMemoryGB = { 999 }; q.jetsamLookup = { _, _ in false }
         let before = await env.source.reload()
@@ -138,6 +129,7 @@ final class HoneAutoInstallTests: XCTestCase {
 }
 
 /// A `ModelSource` that never touches the network or the user's store: a temp root and an empty transport.
+@MainActor
 func offlineSource(_ root: URL) -> ModelSource {
     ModelSource(store: ModelStore(layout: StoreLayout(root: root.appendingPathComponent("store")), bundleId: "test.qvu.offline"), transport: FakeTransport())
 }

@@ -141,7 +141,7 @@ func runInstall(_ args: [String]) async -> Int32 {
     let q = QueueController()
     let have = await q.models.reload()
     let rec: (SeedModel) -> InstallRecommendation = { InstallRecommendation.evaluate(model: $0, ramGB: MemoryModel.physicalMemoryGB, memory: q.memoryModels, sizes: have) }
-    let target: InstallTarget
+    let target: ModelNeed
     switch args.first {
     case "hone": target = .hone
     case let m? where SeedModel(rawValue: m) != nil:
@@ -151,20 +151,17 @@ func runInstall(_ args: [String]) async -> Int32 {
     default:
         print("usage: qvu-cli install <3b|7b|7b_sharp|hone> [--precision q8|q6]"); return 2
     }
-    _ = try? await q.models.refreshCatalogue()
-    let check = InstallDiskCheck.evaluate(target, models: await q.models.reload(), root: q.models.storeRoot)
-    print("install \(target.title) through the model store at \(q.models.storeRoot.path) (app id \(ModelSource.appId))")
-    print("disk: \(SystemInfo.formatBytes(check.downloadBytes)) to download, \(SystemInfo.formatBytes(check.resultBytes)) installed, \(SystemInfo.formatBytes(check.freeBytes)) free on \(check.volumeName)")
+    await q.models.start()
+    print("install \(target.title) through the model store at \(q.models.storeRoot.path) (app id \(q.models.models.requirementKey))")
     let started = Date()
     let printer = ProgressPrinter()
     signal(SIGINT, SIG_IGN)
     let sigint = DispatchSource.makeSignalSource(signal: SIGINT, queue: .main)
-    sigint.setEventHandler { print("\ncancelling…"); q.models.cancelInstall() }
+    sigint.setEventHandler { print("\ncancelling…"); MainActor.assumeIsolated { q.models.models.cancel() } }
     sigint.resume()
     do {
-        try await q.models.install(target) { p in printer.show(p) }
+        try await q.models.install(target) { f in printer.show(f) }
         print(String(format: "\ninstalled %@ in %.1f s -> %@", target.title, Date().timeIntervalSince(started), q.models.storeRoot.path))
-        printer.summary()
         return 0
     } catch {
         print("\nerror: \(error.localizedDescription)")
@@ -172,39 +169,17 @@ func runInstall(_ args: [String]) async -> Int32 {
     }
 }
 
-/// Progress lines of `qvu-cli install` (one per phase change, downloads every 5 %), with the time each phase took.
+/// Progress lines of `qvu-cli install`: one every 5 %.
 final class ProgressPrinter: @unchecked Sendable {     // state behind `lock`
     private let lock = NSLock()
-    private var lastPhase: InstallPhase?
     private var lastPct = -1
-    private var phaseStart = Date()
-    private var times: [(InstallPhase, Double)] = []
-    func show(_ p: InstallProgress) {
+    func show(_ fraction: Double) {
         lock.withLock {
-            if p.phase != lastPhase {
-                if let l = lastPhase { times.append((l, Date().timeIntervalSince(phaseStart))) }
-                phaseStart = Date(); lastPhase = p.phase; lastPct = -1
-                print("phase \(p.phase.rawValue)"); fflush(stdout)
-            }
-            let pct: Int
-            switch p.phase {
-            case .downloading: pct = p.downloadTotalBytes > 0 ? Int(100 * Double(p.downloadedBytes) / Double(p.downloadTotalBytes)) : 0
-            case .verifying: pct = Int(100 * p.verifyFraction)
-            default: return
-            }
-            if pct / 5 != lastPct / 5 {
+            let pct = Int(100 * fraction)
+            if pct / 5 != lastPct / 5 || pct == 100 && lastPct != 100 {
                 lastPct = pct
-                if p.phase == .downloading {
-                    print(String(format: "  %3d %%  %.0f / %.0f MB  %.1f MB/s  %@", pct, Double(p.downloadedBytes) / 1e6, Double(p.downloadTotalBytes) / 1e6, p.bytesPerSecond / 1e6, p.currentFile))
-                } else { print("  \(pct) %") }
-                fflush(stdout)
+                print(String(format: "  %3d %%", pct)); fflush(stdout)
             }
-        }
-    }
-    func summary() {
-        lock.withLock {
-            if let l = lastPhase { times.append((l, Date().timeIntervalSince(phaseStart))) }
-            for (ph, t) in times where t >= 0.05 { print(String(format: "  %@: %.1f s", ph.rawValue, t)) }
         }
     }
 }
@@ -215,7 +190,7 @@ func runModels() async -> Int32 {
     let q = QueueController()
     let m = await q.models.reload()
     print("QVU home: \(q.paths.home.path)")
-    print("model store: \(q.models.storeRoot.path) (app id \(ModelSource.appId))")
+    print("model store: \(q.models.storeRoot.path) (app id \(q.models.models.requirementKey))")
     print("renders:  \(q.outputFolderURL.path) (default output folder)")
     print(String(format: "RAM: %.0f GB", MemoryModel.physicalMemoryGB))
     for model in SeedModel.allCases {

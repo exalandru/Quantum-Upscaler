@@ -3,6 +3,7 @@ import AppKit
 import AVFoundation
 import UserNotifications
 import QVUCore
+import QuantumModels
 
 /// Small image cache for tab and job thumbnails (JPEGs of a few tens of KB).
 @MainActor
@@ -36,9 +37,9 @@ final class AppModel: JobNotifier {
     var userPresets: [Preset] = []
 
     // status bar
-    var modelStatus: [SystemInfo.ModelStatus] = []
-    /// What the store holds for QVU (views read this, not the store).
-    var installedModels = InstalledModels()
+    /// What the store holds for QVU (the Models controller's rows, read live).
+    var installedModels: InstalledModels { queue.models.installed }
+    var modelStatus: [SystemInfo.ModelStatus] { SystemInfo.modelStatus(models: installedModels) }
     var scratchFreeGB = 0.0
 
     // viewer
@@ -59,15 +60,10 @@ final class AppModel: JobNotifier {
     var isPlaying = false
     var showSettings = false
 
-    // model installs (install sheet)
-    var installSheetModel: SeedModel?
-    var installSheetPrecision: SeedPrecision?
-    var installProgress: InstallProgress?
-    var installError: String?
-    var installing: Bool { installTask != nil }
-    private var installTask: Task<Void, Never>?
-    /// The installed model the user asked to remove (the confirmation alert is up).
-    var modelPendingRemove: InstallTarget?
+    // Models sheet (QuantumModels): open or closed; the row a stage or job asked for is `models.focus`
+    var showModels = false
+    /// The app's Models controller (rows, installs, removal, licences); the queue's model source owns it.
+    var models: AppModels { queue.models.models }
     var toast: String?
     private var toastTask: Task<Void, Never>?
     private var shownTabID: UUID?
@@ -135,28 +131,15 @@ final class AppModel: JobNotifier {
 
     // MARK: lifecycle / status
     func refreshStatus() {
-        applyModels(queue.models.installed)
         scratchFreeGB = SystemInfo.freeDiskGB(at: queue.paths.home)
         // The store may have changed under us (the Portal, another app): re-read it.
-        Task { [weak self] in
-            guard let self else { return }
-            let m = await self.queue.models.reload()
-            self.applyModels(m)
-        }
-    }
-    private func applyModels(_ m: InstalledModels) {
-        if m != installedModels { installedModels = m }
-        let st = SystemInfo.modelStatus(models: m)
-        if st != modelStatus { modelStatus = st }
+        Task { [weak self] in await self?.queue.models.reload() }
     }
 
-    /// Catalogue refresh at launch (offline is fine: the cached catalogue and the installed models keep working).
+    /// Launch: opens the store, reads the cached catalogue and installs, then refreshes the catalogue (offline is fine: the
+    /// cached catalogue and the installed models keep working).
     func refreshCatalogue() {
-        Task { [weak self] in
-            guard let self else { return }
-            _ = try? await self.queue.models.refreshCatalogue()
-            self.applyModels(await self.queue.models.reload())
-        }
+        Task { [weak self] in await self?.queue.models.start() }
     }
 
     nonisolated func notify(title: String, body: String) {
@@ -245,63 +228,32 @@ final class AppModel: JobNotifier {
         tabs.applyPreset(t.id, p)
     }
 
-    // MARK: model installs
-    /// Opens the install sheet for a SeedVR2 model (default: the active stage's model, else 7B sharp).
-    func openInstallSheet(model: SeedModel? = nil, precision: SeedPrecision? = nil) {
-        installSheetModel = model ?? installProgress.flatMap { if case .seedvr2(let m, _) = $0.target { m } else { nil } } ?? .b7sharp
-        installSheetPrecision = precision
-        if !installing { installError = nil }
-    }
-    func closeInstallSheet() { installSheetModel = nil }
+    // MARK: models (the Models sheet)
 
-    func startInstall(_ target: InstallTarget) {
-        guard installTask == nil else { return }
-        installError = nil
-        installProgress = InstallProgress(target: target, phase: .checkingDisk)
-        let models = queue.models
-        installTask = Task { [weak self] in
-            do {
-                try await models.install(target) { p in Task { @MainActor in self?.installProgress = p } }
-            } catch {
-                await MainActor.run { self?.installError = error.localizedDescription }
-            }
-            await MainActor.run {
-                self?.installTask = nil
-                self?.refreshStatus()
-                if let p = self?.installProgress, p.phase == .completed, target == .hone { self?.showToast("Hone installed") }
-            }
+    /// Opens the Models sheet. `focus` names the row a stage or job needs, and why (the sheet's reason banner).
+    func openModels(focus: ModelsFocus? = nil) {
+        models.focus = focus
+        if let focus { models.applyFocus(focus) }
+        showModels = true
+    }
+
+    func closeModels() { showModels = false }
+
+    /// The sheet for a SeedVR2 model from a stage card: the row is focused and the stage's precision selected.
+    func openModels(forSeedVR2 model: SeedModel, precision: SeedPrecision?) {
+        let rowId = StoreModels.seedvr2(model)
+        let name = models.row(rowId)?.title ?? "SeedVR2 \(model.label)"
+        let preset = model == .b3 ? "Balanced" : (model == .b7sharp ? "Detail" : nil)
+        openModels(focus: ModelsFocus(target: rowId, reason: preset.map { "The \($0) preset uses \(name)." } ?? "This stage uses \(name)."))
+        if let precision { models.select(rowId, precision.variant) }
+    }
+
+    /// The download in progress, for the status bar (shown while the sheet is closed).
+    var activeDownload: (row: ModelRow, progress: DownloadProgress)? {
+        for row in models.rows {
+            if case .downloading(let p)? = models.activities[row.id] { return (row, p) }
         }
-    }
-    func cancelInstall() { queue.models.cancelInstall() }
-
-    /// Why an installed model cannot be removed right now (a render or a preview may be reading its weights), else nil.
-    var removeBlockedReason: String? {
-        if installing { return "An install is running" }
-        if queue.running { return "A render is running: wait for it or pause the queue" }
-        if lane.scheduler.running != nil { return "A preview is rendering" }
         return nil
-    }
-    func confirmRemove(_ target: InstallTarget) {
-        if let r = removeBlockedReason { installError = "Cannot remove \(target.title) now: \(r)."; return }
-        installError = nil
-        modelPendingRemove = target
-    }
-    /// Removes QVU's requirement of the model; the store deletes the files nothing else needs. The warm preview engine is stopped
-    /// first, so the removed weights leave the memory too.
-    func performRemove(_ target: InstallTarget) {
-        modelPendingRemove = nil
-        if let r = removeBlockedReason { installError = "Cannot remove \(target.title) now: \(r)."; return }
-        mlxServer.stop()
-        let models = queue.models
-        Task { [weak self] in
-            do {
-                let freed = try await models.remove(target)
-                self?.showToast(String(format: "Removed %@ · %.1f GB freed", target.title, Double(freed) / 1e9))
-            } catch {
-                self?.installError = "Could not remove \(target.title): \(error.localizedDescription)"
-            }
-            self?.refreshStatus()
-        }
     }
 
     /// Settings: the default folder of finished renders (a job's own folder wins).

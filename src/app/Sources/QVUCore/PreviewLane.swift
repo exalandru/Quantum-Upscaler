@@ -183,7 +183,7 @@ public final class PreviewRenderer: @unchecked Sendable {
                 spec["stage"] = st.kind.rawValue
                 if st.kind == .seedvr2 {
                     let eff: EffectiveRuntime
-                    do { eff = try RuntimeSelection.resolve(st.seedvr2, models: models.installed, engineAvailable: paths.mlxEngineAvailable) }
+                    do { eff = try RuntimeSelection.resolve(st.seedvr2, models: await models.installed, engineAvailable: paths.mlxEngineAvailable) }
                     catch { throw StepFailure(message: error.localizedDescription) }
                     let files: (dit: URL, vae: URL, bits: Int, groupSize: Int)
                     do {
@@ -196,7 +196,7 @@ public final class PreviewRenderer: @unchecked Sendable {
                                                                 bits: files.bits, groupSize: files.groupSize)
                     useServer = server != nil
                 } else {
-                    if !models.installed.honeInstalled {
+                    if !(await models.installed).honeInstalled {
                         do { try await models.ensureHone() } catch { throw StepFailure(message: "Hone weights could not be installed: \(error.localizedDescription)") }
                     }
                     let files: (weights: URL, wdn: URL)

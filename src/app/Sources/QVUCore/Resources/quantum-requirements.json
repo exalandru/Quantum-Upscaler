@@ -1,10 +1,10 @@
 {
   "schema": "quantum-requirements/1",
   "models": [
-    { "modelId": "realesr-general-x4v3", "minRelease": 2, "defaultVariant": "native", "optional": false },
-    { "modelId": "realesr-general-wdn-x4v3", "minRelease": 2, "defaultVariant": "native", "optional": false },
-    { "modelId": "seedvr2-3b", "minRelease": 2, "defaultVariant": "q8", "optional": true },
-    { "modelId": "seedvr2-7b", "minRelease": 2, "defaultVariant": "q8", "optional": true },
-    { "modelId": "seedvr2-7b-sharp", "minRelease": 2, "defaultVariant": "q8", "optional": true }
+    { "modelId": "realesr-general-x4v3", "minRelease": 2, "defaultVariant": "native", "optional": false, "section": "Needed by every job", "group": "Hone 1.0", "role": "Real-ESRGAN general x4v3 + denoise variant" },
+    { "modelId": "realesr-general-wdn-x4v3", "minRelease": 2, "defaultVariant": "native", "optional": false, "section": "Needed by every job", "group": "Hone 1.0", "role": "Real-ESRGAN general x4v3 + denoise variant" },
+    { "modelId": "seedvr2-3b", "minRelease": 2, "defaultVariant": "q8", "optional": true, "section": "SeedVR2", "sectionHint": "install the ones your presets use", "role": "Balanced presets" },
+    { "modelId": "seedvr2-7b", "minRelease": 2, "defaultVariant": "q8", "optional": true, "section": "SeedVR2", "sectionHint": "install the ones your presets use", "role": "no sharpening fine-tune" },
+    { "modelId": "seedvr2-7b-sharp", "minRelease": 2, "defaultVariant": "q8", "optional": true, "section": "SeedVR2", "sectionHint": "install the ones your presets use", "role": "Detail presets" }
   ]
 }

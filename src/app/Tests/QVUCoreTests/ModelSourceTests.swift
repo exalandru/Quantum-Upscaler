@@ -1,19 +1,16 @@
 import XCTest
+import QuantumModels
 import QuantumStore
 @testable import QVUCore
 
 private func tmp() -> URL { FileManager.default.temporaryDirectory.appendingPathComponent("qvu-ms-\(UUID().uuidString)") }
 
-/// Collects install progress from the `@Sendable` callback.
-private final class ProgressLog: @unchecked Sendable {
-    private let lock = NSLock()
-    private var items: [QVUCore.InstallProgress] = []
-    func add(_ p: QVUCore.InstallProgress) { lock.withLock { items.append(p) } }
-    var all: [QVUCore.InstallProgress] { lock.withLock { items } }
-}
-
-/// `ModelSource` against an in-memory transport and a temp store root (no network, never the user's store).
+/// `ModelSource` (QVU's door to the store, on `AppModels`) against an in-memory transport and a temp store root (no network,
+/// never the user's store).
+@MainActor
 final class ModelSourceTests: XCTestCase {
+    private let bundle = "com.exalandru.qvu"
+
     func testRequirementsFileIsTheBrief() throws {
         let r = ModelSource.bundledRequirements()
         XCTAssertEqual(r.schema, "quantum-requirements/1")
@@ -21,36 +18,51 @@ final class ModelSourceTests: XCTestCase {
         XCTAssertEqual(Set(byId.keys), ["realesr-general-x4v3", "realesr-general-wdn-x4v3", "seedvr2-3b", "seedvr2-7b", "seedvr2-7b-sharp"])
         for id in ["realesr-general-x4v3", "realesr-general-wdn-x4v3"] {
             XCTAssertEqual(byId[id]?.defaultVariant, .native); XCTAssertEqual(byId[id]?.optional, false, id)
+            XCTAssertEqual(byId[id]?.group, "Hone 1.0", "one Models row for x4v3 + denoise"); XCTAssertEqual(byId[id]?.section, "Needed by every job")
         }
         for id in ["seedvr2-3b", "seedvr2-7b", "seedvr2-7b-sharp"] {
             XCTAssertEqual(byId[id]?.defaultVariant, .q8); XCTAssertEqual(byId[id]?.optional, true, id)
+            XCTAssertNil(byId[id]?.group, id)
         }
+        XCTAssertEqual(byId["seedvr2-3b"]?.section, "SeedVR2"); XCTAssertEqual(byId["seedvr2-3b"]?.sectionHint, "install the ones your presets use")
+        XCTAssertEqual(byId["seedvr2-3b"]?.role, "Balanced presets"); XCTAssertEqual(byId["seedvr2-7b"]?.role, "no sharpening fine-tune")
+        XCTAssertEqual(byId["seedvr2-7b-sharp"]?.role, "Detail presets")
         XCTAssertTrue(r.models.allSatisfy { $0.minRelease == 2 }, "minRelease = the catalogue release (2 at sequence 13)")
-        XCTAssertEqual(ModelSource.appId, "qvu", "the id QVU has in the Portal's apps.json")
+        XCTAssertEqual(SuiteApp.qvu.bundleId, bundle, "the requirement key is the bundle id (store spec §5), not \"qvu\"")
+    }
+
+    func testRowsAreTheRequirementsGroupedBySection() async throws {
+        let env = try await TestStoreEnv.make(); defer { env.cleanUp() }
+        await env.source.refreshCatalogue()
+        let models = env.source.models
+        XCTAssertEqual(models.requirementKey, bundle)
+        XCTAssertEqual(models.sections.map(\.title), ["Needed by every job", "SeedVR2"])
+        XCTAssertEqual(models.sections[1].hint, "install the ones your presets use")
+        XCTAssertEqual(models.rows.map(\.id), ["Hone 1.0", "seedvr2-3b", "seedvr2-7b", "seedvr2-7b-sharp"])
+        let hone = try XCTUnwrap(models.row("Hone 1.0"))
+        XCTAssertEqual(hone.modelIds, ["realesr-general-x4v3", "realesr-general-wdn-x4v3"])
+        XCTAssertTrue(hone.isRequired); XCTAssertFalse(hone.canRemove, "a required row has no remove action")
+        XCTAssertTrue(hone.isFixed); XCTAssertEqual(hone.variants, [.native])
+        XCTAssertEqual(models.row("seedvr2-3b")?.variants, [.q8, .q6, .q4])
+        XCTAssertEqual(models.row("seedvr2-3b")?.role, "Balanced presets")
     }
 
     func testInstallThenResolveUnderALease() async throws {
         let env = try await TestStoreEnv.make(); defer { env.cleanUp() }
-        let log = ProgressLog()
-        _ = try await env.source.refreshCatalogue()
+        var fractions: [Double] = []
+        await env.source.refreshCatalogue()
         XCTAssertFalse(env.source.installed.ditInstalled(.b7sharp, .q8))
-        try await env.source.install(.seedvr2(.b7sharp, .q8)) { log.add($0) }
+        try await env.source.install(.seedvr2(.b7sharp, .q8)) { fractions.append($0) }
         let state = env.source.installed
         XCTAssertTrue(state.ditInstalled(.b7sharp, .q8)); XCTAssertEqual(state.precisions(for: .b7sharp), [.q8])
         XCTAssertFalse(state.honeInstalled)
         XCTAssertGreaterThan(state.bytes(.b7sharp, .q8) ?? 0, 0, "catalogue size known")
 
-        // the requirement is recorded under the app id with minRelease = the bundled one
+        // the requirement is recorded under the bundle id with minRelease = the bundled one
         let installs = try await env.store.installs()
-        XCTAssertEqual(installs.requirements, [InstallRequirement(app: "qvu", modelId: "seedvr2-7b-sharp", variant: .q8, minRelease: 2)])
-
-        // progress: phases in order, bytes monotonic, ends at the total
-        let phases = log.all.map(\.phase)
-        XCTAssertEqual(phases.first, .checkingDisk); XCTAssertEqual(phases.last, .completed)
-        XCTAssertTrue(phases.contains(.downloading))
-        let dl = log.all.filter { $0.phase == .downloading }.map(\.downloadedBytes)
-        XCTAssertEqual(dl, dl.sorted()); XCTAssertEqual(log.all.last?.downloadedBytes, log.all.last?.downloadTotalBytes)
-        XCTAssertGreaterThan(log.all.last?.downloadTotalBytes ?? 0, 0)
+        XCTAssertEqual(installs.requirements, [InstallRequirement(app: bundle, modelId: "seedvr2-7b-sharp", variant: .q8, minRelease: 2)])
+        XCTAssertEqual(fractions, fractions.sorted(), "progress only moves forward")
+        XCTAssertEqual(fractions.last, 1)
 
         // resolve: logical path -> blob file with the published bytes, under a lease until released
         let held0 = await env.store.currentLease(); XCTAssertNil(held0)
@@ -76,19 +88,26 @@ final class ModelSourceTests: XCTestCase {
 
     func testSeedVR2VariantsShareTheVAEBlob() async throws {
         let env = try await TestStoreEnv.make(); defer { env.cleanUp() }
-        try await env.install([.seedvr2(.b3, .q8), .seedvr2(.b3, .q6)])
-        let lease = try await env.source.acquire([.seedvr2(.b3, .q8), .seedvr2(.b3, .q6)]); defer { Task { await lease.release() } }
+        await env.source.refreshCatalogue()
+        // one app may hold two precisions of a model only through the store itself (the sheet switches, it does not stack)
+        let cached = try await env.source.models.catalogueClient.cached(store: env.store)
+        let entry = try XCTUnwrap(cached?.models.first { $0.modelId == "seedvr2-3b" })
+        for v in [Variant.q8, .q6] {
+            _ = try await env.store.install(entry: entry, variant: v, app: bundle, minRelease: 2, transport: env.transport, acceptLicense: { _ in true })
+        }
+        let lease = try await env.source.acquire([.seedvr2(.b3, .q8), .seedvr2(.b3, .q6)])
         XCTAssertEqual(try lease.seedvr2(.b3, .q8).vae, try lease.seedvr2(.b3, .q6).vae)
         XCTAssertNotEqual(try lease.seedvr2(.b3, .q8).dit, try lease.seedvr2(.b3, .q6).dit)
+        await lease.release()
     }
 
     func testHoneNeedsBothStoreModels() async throws {
         let env = try await TestStoreEnv.make(); defer { env.cleanUp() }
-        _ = try await env.source.refreshCatalogue()
+        await env.source.refreshCatalogue()
         // only the general model: the denoise twin is missing, so Hone is not installed and cannot be acquired
-        let cached = try await env.source.catalogueClient.cached(store: env.store)
+        let cached = try await env.source.models.catalogueClient.cached(store: env.store)
         let entry = try XCTUnwrap(cached?.models.first { $0.modelId == "realesr-general-x4v3" })
-        _ = try await env.store.install(entry: entry, variant: .native, app: "qvu", minRelease: 2, transport: env.transport, acceptLicense: { _ in true })
+        _ = try await env.store.install(entry: entry, variant: .native, app: bundle, minRelease: 2, transport: env.transport, acceptLicense: { _ in true })
         var s = await env.source.reload()
         XCTAssertFalse(s.honeInstalled)
         do { _ = try await env.source.acquire([.hone]); XCTFail("must throw") } catch {
@@ -107,8 +126,8 @@ final class ModelSourceTests: XCTestCase {
 
     func testAnotherAppsRequirementDoesNotCountAsInstalledForQVU() async throws {
         let env = try await TestStoreEnv.make(); defer { env.cleanUp() }
-        _ = try await env.source.refreshCatalogue()
-        let cached = try await env.source.catalogueClient.cached(store: env.store)
+        await env.source.refreshCatalogue()
+        let cached = try await env.source.models.catalogueClient.cached(store: env.store)
         let entry = try XCTUnwrap(cached?.models.first { $0.modelId == "seedvr2-3b" })
         _ = try await env.store.install(entry: entry, variant: .q8, app: "other.app", minRelease: 2, transport: env.transport, acceptLicense: { _ in true })
         let s = await env.source.reload()
@@ -123,47 +142,44 @@ final class ModelSourceTests: XCTestCase {
 
     func testRemoveDropsTheRequirementAndFreesTheBlobsNothingElseNeeds() async throws {
         let env = try await TestStoreEnv.make(); defer { env.cleanUp() }
-        try await env.install([.seedvr2(.b3, .q8), .seedvr2(.b3, .q6)])
+        try await env.install([.seedvr2(.b3, .q8)])
         let lease = try await env.source.acquire([.seedvr2(.b3, .q8)])
         let q8 = try lease.seedvr2(.b3, .q8)
         // removal while a job holds the lease: the requirement goes, the leased files stay readable
-        try await env.source.remove(.seedvr2(.b3, .q8))
-        XCTAssertFalse(env.source.installed.ditInstalled(.b3, .q8)); XCTAssertTrue(env.source.installed.ditInstalled(.b3, .q6))
+        let row = try XCTUnwrap(env.source.row(for: .seedvr2(.b3, .q8)))
+        env.source.models.requestRemoval(row.id)
+        let result = try await env.source.models.confirmRemoval()
+        XCTAssertEqual(result?.stillUsedBy, [])
+        XCTAssertFalse(env.source.installed.ditInstalled(.b3, .q8))
         XCTAssertEqual(try Data(contentsOf: q8.dit), TestStoreEnv.data("dit-3b-q8"), "a leased model survives removal until the job ends")
         await lease.release()
         let freed = try await env.store.collectGarbage()
-        XCTAssertEqual(freed.removedBlobCount, 1, "the q8 DiT; the VAE is still used by q6")
+        XCTAssertEqual(freed.removedBlobCount, 2, "the q8 DiT and the VAE: nothing else uses them")
         XCTAssertFalse(FileManager.default.fileExists(atPath: q8.dit.path))
-        XCTAssertTrue(FileManager.default.fileExists(atPath: q8.vae.path))
-        do { _ = try await env.source.acquire([.seedvr2(.b3, .q8)]); XCTFail("must throw") } catch { XCTAssertTrue(error is ModelSourceError) }
-        // removing the last one frees the VAE too, and reports the bytes
-        let bytes = try await env.source.remove(.seedvr2(.b3, .q6))
-        XCTAssertGreaterThan(bytes, 0)
         XCTAssertFalse(FileManager.default.fileExists(atPath: q8.vae.path))
+        do { _ = try await env.source.acquire([.seedvr2(.b3, .q8)]); XCTFail("must throw") } catch { XCTAssertTrue(error is ModelSourceError) }
         let installs = try await env.store.installs()
         XCTAssertEqual(installs.requirements, []); XCTAssertEqual(installs.installed, [])
     }
 
     func testCancelledInstallLeavesNoRequirement() async throws {
         let env = try await TestStoreEnv.make(); defer { env.cleanUp() }
-        _ = try await env.source.refreshCatalogue()
+        await env.source.refreshCatalogue()
         let ditURL = TestStoreEnv.remote("seedvr2-7b/q8/dit/dit.safetensors")
         env.transport.pauseOnce(ditURL, afterBytes: 1000)
-        let log = ProgressLog()
         let source = env.source
-        let task = Task { try await source.install(.seedvr2(.b7, .q8)) { log.add($0) } }
+        let task = Task { try await source.install(.seedvr2(.b7, .q8)) }
         // wait until the DiT transfer is under way
         for _ in 0..<200 where !env.transport.calls.contains(ditURL) { try await Task.sleep(nanoseconds: 20_000_000) }
         XCTAssertTrue(env.transport.calls.contains(ditURL))
         try await Task.sleep(nanoseconds: 100_000_000)
-        XCTAssertEqual(env.source.installing, .seedvr2(.b7, .q8))
-        env.source.cancelInstall()
-        do { try await task.value; XCTFail("must throw") } catch { XCTAssertEqual(error as? InstallError, .cancelled) }
-        XCTAssertEqual(log.all.last?.phase, .cancelled)
+        XCTAssertTrue(env.source.models.isInstalling)
+        env.source.models.cancel()
+        do { try await task.value; XCTFail("must throw") } catch { }
         let installs = try await env.store.installs()
         XCTAssertEqual(installs.requirements, [], "an unfinished install records no requirement")
         XCTAssertEqual(installs.installed, [])
-        XCTAssertFalse(env.source.installed.ditInstalled(.b7, .q8)); XCTAssertNil(env.source.installing, "another install can start")
+        XCTAssertFalse(env.source.installed.ditInstalled(.b7, .q8)); XCTAssertFalse(env.source.isInstalling, "another install can start")
         let held = await env.store.currentLease(); XCTAssertNil(held, "the install lease is gone")
         // and the install can be done afterwards
         try await env.source.install(.seedvr2(.b7, .q8))
@@ -172,7 +188,7 @@ final class ModelSourceTests: XCTestCase {
 
     func testCancellingTheCallerCancelsTheInstall() async throws {
         let env = try await TestStoreEnv.make(); defer { env.cleanUp() }
-        _ = try await env.source.refreshCatalogue()
+        await env.source.refreshCatalogue()
         let url = TestStoreEnv.remote("realesr-general-x4v3/native/model/model.safetensors")
         env.transport.pauseOnce(url, afterBytes: 500)
         let source = env.source
@@ -180,56 +196,60 @@ final class ModelSourceTests: XCTestCase {
         for _ in 0..<200 where !env.transport.calls.contains(url) { try await Task.sleep(nanoseconds: 20_000_000) }
         try await Task.sleep(nanoseconds: 100_000_000)
         task.cancel()
-        do { try await task.value; XCTFail("must throw") } catch { XCTAssertEqual(error as? InstallError, .cancelled) }
+        do { try await task.value; XCTFail("must throw") } catch { }
         XCTAssertFalse(env.source.installed.honeInstalled)
+        XCTAssertFalse(env.source.isInstalling)
     }
 
     func testFailedInstallReportsAndLeavesNothing() async throws {
         let env = try await TestStoreEnv.make(); defer { env.cleanUp() }
-        _ = try await env.source.refreshCatalogue()
+        await env.source.refreshCatalogue()
         env.transport.failAlways(TestStoreEnv.remote("seedvr2-3b/q6/vae/vae.safetensors"))
-        let log = ProgressLog()
-        do { try await env.source.install(.seedvr2(.b3, .q6)) { log.add($0) }; XCTFail("must throw") } catch { XCTAssertFalse(error is InstallError) }
-        XCTAssertEqual(log.all.last?.phase, .failed)
+        do { try await env.source.install(.seedvr2(.b3, .q6)); XCTFail("must throw") } catch {
+            guard let e = error as? ModelSourceError, case .failed = e else { return XCTFail("\(error)") }
+        }
         let installs = try await env.store.installs()
         XCTAssertEqual(installs.requirements, [])
-        XCTAssertNil(env.source.installing)
+        XCTAssertFalse(env.source.isInstalling)
     }
 
     func testNotEnoughDiskSpaceRefusesBeforeAnyDownload() async throws {
-        let env = try await TestStoreEnv.make(); defer { env.cleanUp() }
-        _ = try await env.source.refreshCatalogue()
+        let env = try await TestStoreEnv.make(freeBytes: 10); defer { env.cleanUp() }
+        await env.source.refreshCatalogue()
         let before = env.transport.calls.count
-        do { try await env.source.install(.hone, freeBytes: 10); XCTFail("must throw") } catch {
-            guard case .insufficientDiskSpace(let needed, let free, _)? = error as? InstallError else { return XCTFail("\(error)") }
-            XCTAssertEqual(free, 10); XCTAssertGreaterThan(needed, 10)
+        do { try await env.source.install(.hone); XCTFail("must throw") } catch {
+            guard let e = error as? ModelSourceError, case .refused(_, let why) = e else { return XCTFail("\(error)") }
+            XCTAssertTrue(why.contains("not enough space"), why)
         }
         XCTAssertEqual(env.transport.calls.count, before, "nothing was fetched")
     }
 
     func testOneInstallAtATime() async throws {
         let env = try await TestStoreEnv.make(); defer { env.cleanUp() }
-        _ = try await env.source.refreshCatalogue()
+        await env.source.refreshCatalogue()
         let url = TestStoreEnv.remote("realesr-general-x4v3/native/model/model.safetensors")
         env.transport.pauseOnce(url, afterBytes: 100)
         let source = env.source
         let first = Task { try await source.install(.hone) }
-        for _ in 0..<200 where env.source.installing == nil { try await Task.sleep(nanoseconds: 20_000_000) }
-        do { try await env.source.install(.seedvr2(.b3, .q8)); XCTFail("must throw") } catch {
-            XCTAssertEqual(error as? InstallError, .alreadyInstalling("Hone 1.0 (Real-ESRGAN)"))
-        }
+        for _ in 0..<200 where !env.source.isInstalling { try await Task.sleep(nanoseconds: 20_000_000) }
+        // a second install waits for the first: it starts nothing while Hone is transferring
+        let second = Task { try await source.install(.seedvr2(.b3, .q8)) }
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertTrue(env.source.isInstalling)
+        XCTAssertFalse(env.transport.calls.contains(TestStoreEnv.remote("seedvr2-3b/q8/dit/dit.safetensors")))
+        second.cancel(); _ = try? await second.value
         first.cancel(); _ = try? await first.value
     }
 
     func testCatalogueRollbackIsRefusedByTheStore() async throws {
         let env = try await TestStoreEnv.make(sequence: 5); defer { env.cleanUp() }
-        let c = try await env.source.refreshCatalogue()
-        XCTAssertEqual(c.sequence, 5)
+        await env.source.refreshCatalogue()
+        XCTAssertEqual(env.source.models.catalogue?.sequence, 5)
         let older = Catalogue(sequence: 4, generatedAt: "2026-12-01T00:00:00Z", models: [])
         env.transport.register(env.catalogueURL, try older.canonicalData)
-        do { _ = try await env.source.refreshCatalogue(); XCTFail("must throw") } catch {
-            XCTAssertEqual(error as? StoreError, .catalogueRollback(have: 5, got: 4))
-        }
+        await env.source.refreshCatalogue()
+        XCTAssertEqual(env.source.models.reachability, .offline, "refused: the cached catalogue stays, Get is disabled")
+        XCTAssertTrue(env.source.models.catalogueError?.contains("older") == true, env.source.models.catalogueError ?? "-")
     }
 }
 

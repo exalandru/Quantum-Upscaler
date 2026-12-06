@@ -4,6 +4,7 @@ import Combine
 import os
 import UniformTypeIdentifiers
 import QVUCore
+import QuantumModels
 
 // MARK: - Window chrome
 
@@ -80,6 +81,7 @@ struct MainView: View {
             }
             StatusBarView(app: app)
         }
+        .blur(radius: ModelsOverlay.blur(open: app.showModels))
         .background(Theme.bg)
         .background(WindowConfigurator())
         .foregroundStyle(Theme.text)
@@ -96,7 +98,7 @@ struct MainView: View {
             return true
         }
         .ignoresSafeArea(.container, edges: .top)
-        .overlay { if let m = app.installSheetModel { InstallModelSheet(app: app, initialModel: m, initialPrecision: app.installSheetPrecision) } }
+        .overlay { if app.showModels { ModelsOverlay(app: app) } }
         .onReceive(statusTimer) { _ in app.refreshStatus() }
         .onChange(of: app.tracks) { _, _ in app.syncViewer() }
         .onChange(of: app.trackAID) { _, _ in app.syncViewer() }
@@ -353,12 +355,8 @@ struct SettingsPopover: View {
             Divider().overlay(Theme.line)
             HeaderLabel(text: "Models")
             HStack {
-                Button("SeedVR2 models…") { app.showSettings = false; app.openInstallSheet() }.buttonStyle(QVUButtonStyle())
-                if app.installedModels.honeInstalled {
-                    Tag(text: "Hone installed", style: .live)
-                } else {
-                    Button("Install Hone (5 MB)") { app.startInstall(.hone) }.buttonStyle(QVUButtonStyle()).disabled(app.installing)
-                }
+                Button("Models…") { app.showSettings = false; app.openModels() }.buttonStyle(QVUButtonStyle())
+                if app.installedModels.honeInstalled { Tag(text: "Hone installed", style: .live) }
             }
             Hint(text: "Hone also installs by itself the first time a Hone stage runs.")
             Divider().overlay(Theme.line)
@@ -632,8 +630,14 @@ struct StatusBarView: View {
                     Text("\(m.name) · \(m.detail ?? "")\(m.present ? " · " + SystemInfo.formatBytes(m.bytes) : "")")
                 }
             }
-            Button(app.installing ? "Installing \(Int((app.installProgress?.overallFraction ?? 0) * 100)) %…" : "Models…") { app.openInstallSheet() }
-                .buttonStyle(.plain).foregroundStyle(Theme.accent)
+            Group {
+                if !app.showModels, let d = app.activeDownload {
+                    Button("Downloading \(d.row.title) · \(Int(d.progress.fraction * 100)) %…") { app.openModels() }
+                } else {
+                    Button("Models…") { app.openModels() }
+                }
+            }
+            .buttonStyle(.plain).foregroundStyle(Theme.accent)
             Text("·")
             Text("Data \(app.queue.paths.home.path) · \(Int(app.scratchFreeGB)) GB free")
             Spacer()

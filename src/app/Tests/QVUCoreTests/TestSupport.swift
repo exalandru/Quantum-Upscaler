@@ -1,6 +1,7 @@
 @preconcurrency import AVFoundation
 import CryptoKit
 import Foundation
+import QuantumModels
 import QuantumStore
 @testable import QVUCore
 
@@ -45,6 +46,7 @@ final class FakeTransport: BlobTransport, @unchecked Sendable {
 
 /// A temp store root, a fake transport serving a synthetic catalogue that mirrors the published layout (SeedVR2 `dit/dit.safetensors`
 /// + `vae/vae.safetensors`, Hone `model/model.safetensors`), and a `ModelSource` on them. Tiny files, real SHA-256 manifests.
+@MainActor
 struct TestStoreEnv {
     let root: URL
     let store: ModelStore
@@ -63,7 +65,7 @@ struct TestStoreEnv {
         return d.prefix(count)
     }
 
-    static func make(root: URL? = nil, sequence: Int = 1) async throws -> TestStoreEnv {
+    static func make(root: URL? = nil, sequence: Int = 1, freeBytes: Int64? = nil) async throws -> TestStoreEnv {
         let root = root ?? FileManager.default.temporaryDirectory.appendingPathComponent("qvu-store-\(UUID().uuidString)", isDirectory: true)
         let transport = FakeTransport()
         var entries: [CatalogueEntry] = []
@@ -112,16 +114,17 @@ struct TestStoreEnv {
         let url = try HuggingFaceURL.resolveDataset(repo: "quantum-suite/quantum-catalog", revision: "main", path: "catalog.json").absoluteString
         transport.register(url, try catalogue.canonicalData)
         let store = ModelStore(layout: StoreLayout(root: root), bundleId: "test.qvu.\(UUID().uuidString)")
-        let source = ModelSource(store: store, transport: transport)
+        let free = freeBytes ?? (1 << 50)
+        let source = ModelSource(store: store, transport: transport, freeSpace: { _ in free })
         return TestStoreEnv(root: root, store: store, transport: transport, source: source, catalogueURL: url)
     }
 
     func cleanUp() { try? FileManager.default.removeItem(at: root) }
 
-    /// Installs through the real path (catalogue refresh, `ModelSource.install`).
-    func install(_ targets: [InstallTarget]) async throws {
-        try await source.refreshCatalogue()
-        for t in targets { try await source.install(t) }
+    /// Installs through the real path: the Models controller's row for each need (catalogue refresh, space check, transfer,
+    /// requirement), one after the other.
+    func install(_ needs: [ModelNeed]) async throws {
+        for n in needs { try await source.install(n) }
     }
 }
 
@@ -134,7 +137,7 @@ func installedModels(_ model: SeedModel, _ precisions: [SeedPrecision]) -> Insta
 @MainActor
 func testQueue(paths: Paths, hone: Bool = true, seedvr2: [(SeedModel, [SeedPrecision])] = []) async throws -> (QueueController, TestStoreEnv) {
     let env = try await TestStoreEnv.make(root: paths.home.appendingPathComponent("store", isDirectory: true))
-    var targets: [InstallTarget] = hone ? [.hone] : []
+    var targets: [ModelNeed] = hone ? [.hone] : []
     for (m, ps) in seedvr2 { for p in ps { targets.append(.seedvr2(m, p)) } }
     try await env.install(targets)
     return (QueueController(paths: paths, models: env.source), env)

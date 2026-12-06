@@ -80,6 +80,15 @@ public final class QueueController {
         if let d = try? Data(contentsOf: paths.timingsFile), let h = try? JSONDecoder().decode(TimingHistory.self, from: d) { history = h }
         memoryModels = Calibration.load(from: paths.calibrationFile)
         settings = AppSettings.load(from: paths.settingsFile)
+        models.setQueuedJobCounter { [weak self] ids in self?.queuedJobs(using: ids) ?? 0 }
+    }
+
+    /// Queued (ready or running) jobs with a stage that reads one of `modelIds`: the remove dialog says they will ask again.
+    func queuedJobs(using modelIds: [String]) -> Int {
+        jobs.filter { j in
+            !j.isPreview && (j.state == .ready || j.state == .running)
+                && j.pipeline.contains { st in st.enabled && (ModelNeed.of(st)?.modelIds.contains { modelIds.contains($0) } ?? false) }
+        }.count
     }
 
     // MARK: - persistence
@@ -625,12 +634,10 @@ public final class QueueController {
     /// First Hone step on this Mac: download and verify the Hone weights (progress shows as phase "install").
     private func installHone(jobID: String, stepID: String) async throws {
         do {
-            try await models.ensureHone { p in
-                Task { @MainActor in
-                    guard var r = self.progress, r.jobID == jobID, r.stepID == stepID else { return }
-                    r.phase = "install"; r.done = Int(p.overallFraction * 100); r.total = 100; r.fraction = 0
-                    self.progress = r
-                }
+            try await models.ensureHone { fraction in
+                guard var r = self.progress, r.jobID == jobID, r.stepID == stepID else { return }
+                r.phase = "install"; r.done = Int(fraction * 100); r.total = 100; r.fraction = 0
+                self.progress = r
             }
         } catch { throw StepFailure(message: "Hone weights could not be installed: \(error.localizedDescription)") }
     }
