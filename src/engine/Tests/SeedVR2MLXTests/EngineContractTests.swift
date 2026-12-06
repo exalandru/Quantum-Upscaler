@@ -19,7 +19,7 @@ final class EngineContractTests: XCTestCase {
         let json = """
         {"input":"/tmp/a b.mov","output":"/tmp/stage-1.mov","stage":"seedvr2",
          "params":{"model":"7b_sharp","output":"x4","softness":0.25,"color":"wavelet","seed":123456,"batch":"33",
-                   "precision":"q6","dit":"/m/seedvr2-7b-sharp/q6/dit.safetensors","vae":"/m/seedvr2-vae/vae.safetensors",
+                   "precision":"q6","bits":6,"group_size":64,"dit":"/m/seedvr2-7b-sharp/q6/dit.safetensors","vae":"/m/seedvr2-vae/vae.safetensors",
                    "text_pos":"/app/text_pos.safetensors"},
          "range":{"start":40,"count":21}}
         """
@@ -27,7 +27,7 @@ final class EngineContractTests: XCTestCase {
         XCTAssertEqual(j.stage, "seedvr2"); XCTAssertEqual(j.input, "/tmp/a b.mov"); XCTAssertEqual(j.output, "/tmp/stage-1.mov")
         XCTAssertEqual(j.model, "7b_sharp"); XCTAssertEqual(j.outputSpec, "x4"); XCTAssertEqual(j.softness, 0.25)
         XCTAssertEqual(j.colour, "wavelet"); XCTAssertEqual(j.seed, 123456); XCTAssertEqual(j.batch, "33")
-        XCTAssertEqual(j.precision, "q6"); XCTAssertEqual(j.ditPath, "/m/seedvr2-7b-sharp/q6/dit.safetensors")
+        XCTAssertEqual(j.precision, "q6"); XCTAssertEqual(j.bits, 6); XCTAssertEqual(j.groupSize, 64); XCTAssertEqual(j.ditPath, "/m/seedvr2-7b-sharp/q6/dit.safetensors")
         XCTAssertEqual(j.vaePath, "/m/seedvr2-vae/vae.safetensors"); XCTAssertEqual(j.textPosPath, "/app/text_pos.safetensors")
         XCTAssertEqual(try SeedWeights.resolve(job: j).dit.lastPathComponent, "dit.safetensors")
         XCTAssertEqual(j.rangeStart, 40); XCTAssertEqual(j.rangeCount, 21)
@@ -68,26 +68,25 @@ final class EngineContractTests: XCTestCase {
         XCTAssertEqual(m("bt709"), "bt709"); XCTAssertEqual(m(nil), "bt709"); XCTAssertEqual(m("bt2020nc"), "bt709")
     }
 
-    func testWeightFilesAreCheckedAgainstTheirManifests() throws {
+    func testWeightFilesMustExistAndTheJobNamesTheQuantisation() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("qvu-weights-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
-        let ditDir = dir.appendingPathComponent("seedvr2-3b/q6"), vaeDir = dir.appendingPathComponent("seedvr2-vae")
-        for d in [ditDir, vaeDir] { try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true) }
-        let w = SeedWeights(dit: ditDir.appendingPathComponent("dit.safetensors"), vae: vaeDir.appendingPathComponent("vae.safetensors"),
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let w = SeedWeights(dit: dir.appendingPathComponent("dit.safetensors"), vae: dir.appendingPathComponent("vae.safetensors"),
                             textPos: dir.appendingPathComponent("text_pos.safetensors"))
         for f in [w.dit, w.vae, w.textPos] { try Data(count: 10).write(to: f) }
-        func manifest(_ d: URL, _ name: String, _ bytes: Int, bits: Int? = nil) throws {
-            var o: [String: Any] = ["files": [["path": name, "bytes": bytes, "sha256": "x"]]]
-            if let b = bits { o["bits"] = b }
-            try JSONSerialization.data(withJSONObject: o).write(to: d.appendingPathComponent("qvu-model.json"))
-        }
-        try manifest(ditDir, "dit.safetensors", 10, bits: 6); try manifest(vaeDir, "vae.safetensors", 10)
-        XCTAssertNoThrow(try w.checkSizes())
-        XCTAssertEqual(w.ditBits(), 6)
-        try manifest(vaeDir, "vae.safetensors", 11)
-        XCTAssertThrowsError(try w.checkSizes()) { XCTAssertTrue("\($0)".contains("the manifest says 11"), "\($0)") }
+        XCTAssertNoThrow(try w.checkExist())
         try FileManager.default.removeItem(at: w.textPos)
-        XCTAssertThrowsError(try w.checkSizes()) { XCTAssertTrue("\($0)".contains("missing"), "\($0)") }
+        XCTAssertThrowsError(try w.checkExist()) { XCTAssertTrue("\($0)".contains("missing"), "\($0)") }
+
+        func job(_ extra: String) throws -> StageJob {
+            try StageJob.parse(Data("{\"stage\":\"seedvr2\",\"input\":\"/a.mov\",\"output\":\"/b.mov\",\"params\":{\(extra)}}".utf8))
+        }
+        let q6 = try SeedWeights.quantisation(job: job("\"bits\":6,\"group_size\":64"))
+        XCTAssertEqual(q6.bits, 6); XCTAssertEqual(q6.groupSize, 64)
+        XCTAssertThrowsError(try SeedWeights.quantisation(job: job("\"group_size\":64"))) { XCTAssertTrue("\($0)".contains("bits"), "\($0)") }
+        XCTAssertThrowsError(try SeedWeights.quantisation(job: job("\"bits\":5,\"group_size\":64"))) { XCTAssertTrue("\($0)".contains("bits"), "\($0)") }
+        XCTAssertThrowsError(try SeedWeights.quantisation(job: job("\"bits\":8"))) { XCTAssertTrue("\($0)".contains("group_size"), "\($0)") }
     }
 
     /// A real (tiny) run: 9 synthetic frames, x2, an installed model. Checks the output file, the events and the model lifecycle.

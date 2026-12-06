@@ -9,12 +9,16 @@ import PackageDescription
 let package = Package(
     name: "QVU",
     platforms: [.macOS(.v14)],
+    dependencies: [
+        // The shared model store client (install, resolve, leases); QVU is its first consumer. Consumed by path in development.
+        .package(path: "../../../QuantumKit"),
+    ],
     targets: [
-        // Resources: the SeedVR2 text embeddings (bf16 safetensors, 1.2 MB, Apache-2.0) and the third-party notice. The app bundle carries
+        // Resources: the SeedVR2 positive text embedding (bf16 safetensors, Apache-2.0), quantum-requirements.json and the third-party notice. The app bundle carries
         // them in Contents/Resources (Makefile); SwiftPM builds (tests, swift run) read them from the resource bundle.
-        .target(name: "QVUCore", path: "Sources/QVUCore", resources: [.copy("Resources")]),
+        .target(name: "QVUCore", dependencies: [.product(name: "QuantumStore", package: "QuantumKit")], path: "Sources/QVUCore", resources: [.copy("Resources")]),
         .executableTarget(name: "QVU", dependencies: ["QVUCore"], path: "Sources/QVU"),
         .executableTarget(name: "QVUCLI", dependencies: ["QVUCore"], path: "Sources/QVUCLI"),
-        .testTarget(name: "QVUCoreTests", dependencies: ["QVUCore"], path: "Tests/QVUCoreTests"),
+        .testTarget(name: "QVUCoreTests", dependencies: ["QVUCore", .product(name: "QuantumStore", package: "QuantumKit")], path: "Tests/QVUCoreTests"),
     ]
 )

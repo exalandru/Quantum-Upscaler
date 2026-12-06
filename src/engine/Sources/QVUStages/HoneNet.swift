@@ -3,36 +3,33 @@ import MLX
 import SeedVR2MLX
 
 /// Real-ESRGAN SRVGGNetCompact (realesr-general-x4v3, num_feat 64, num_conv 32, x4, PReLU) on MLX, fp16 like the torch stage.
-/// Weights: mlx-community/Real-ESRGAN-general-x4v3 (`model.safetensors` = realesr-general-x4v3, `model_wdn.safetensors` = its
-/// denoise twin; fp16, the upstream key names, conv weights in MLX layout [out, 3, 3, in]), installed by the app into
-/// `<models>/hone/`. The folder comes from the stage job (`params.weights`) or `$QVU_HONE_MODELS`.
+/// Weights: two fp16 safetensors files (the upstream key names, conv weights in MLX layout [out, 3, 3, in]): realesr-general-x4v3
+/// (`params.weights`) and its denoise twin realesr-general-wdn-x4v3 (`params.weights_wdn`, read only when the DNI weight is
+/// below 0.999). The app names both files in the stage job; the engine knows nothing about where they are stored.
 /// Tiling identical to the reference hone.sr_x4: 320 px input tiles with a 32 px replicate-padded overlap that is discarded.
 public final class HoneNet {
     public static let tileCore = 320
     public static let tilePad = 32
     public static let scale = 4
     static let numConv = 32
-    public static let files = ("model.safetensors", "model_wdn.safetensors")
 
     let convW: [MLXArray]        // [out, 3, 3, in] fp16 (the file's layout)
     let convB: [MLXArray]
     let prelu: [MLXArray]        // [64] fp16
     public let dniWeight: Double
 
-    /// `$QVU_HONE_MODELS` (tests and development); the app passes the folder in the job instead.
-    public static var environmentDir: URL? { ProcessInfo.processInfo.environment["QVU_HONE_MODELS"].map { URL(fileURLWithPath: $0) } }
-
     /// Loads 'general' blended with 'wdn' by `w` (DNI: w * general + (1 - w) * wdn in float32; wdn is not read when w >= 0.999).
-    public init(dniWeight w: Double, dir: URL? = HoneNet.environmentDir) throws {
+    /// `general` and `wdn` are weight files; `wdn` may be nil when `w >= 0.999`.
+    public init(dniWeight w: Double, general gURL: URL?, wdn dURL: URL?) throws {
         dniWeight = w
-        guard let dir else { throw EngineError("Hone weights are not installed (no weights folder in the job and QVU_HONE_MODELS is not set)") }
-        let gURL = dir.appendingPathComponent(HoneNet.files.0), dURL = dir.appendingPathComponent(HoneNet.files.1)
+        guard let gURL else { throw EngineError("Hone weights are not installed (the job names no \"weights\" file)") }
         guard FileManager.default.fileExists(atPath: gURL.path) else { throw EngineError("Hone weights are not installed: \(gURL.path) is missing") }
-        let general = WeightStore(tensors: try loadArrays(url: gURL))
+        let general = WeightStore(tensors: try loadSafetensors(gURL))
         var wdn: WeightStore? = nil
         if w < 0.999 {
+            guard let dURL else { throw EngineError("Hone denoise weights are needed for this noise level (the job names no \"weights_wdn\" file)") }
             guard FileManager.default.fileExists(atPath: dURL.path) else { throw EngineError("Hone weights are not installed: \(dURL.path) is missing") }
-            wdn = WeightStore(tensors: try loadArrays(url: dURL))
+            wdn = WeightStore(tensors: try loadSafetensors(dURL))
         }
         func t(_ key: String, _ shape: [Int]) throws -> MLXArray {
             let a = try general.take(key, shape: shape).asType(.float32)

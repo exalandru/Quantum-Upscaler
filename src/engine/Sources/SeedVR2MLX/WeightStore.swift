@@ -24,7 +24,7 @@ public final class WeightStore {
     public init(tensors: [String: MLXArray]) { self.tensors = tensors }
 
     public convenience init(safetensors url: URL) throws {
-        try self.init(tensors: loadArrays(url: url))
+        try self.init(tensors: loadSafetensors(url))
     }
 
     public var keys: [String] { tensors.keys.sorted() }

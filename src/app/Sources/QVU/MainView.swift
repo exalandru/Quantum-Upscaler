@@ -346,19 +346,15 @@ struct SettingsPopover: View {
                     NSWorkspace.shared.open(app.queue.outputFolderURL)
                 }.buttonStyle(QVUButtonStyle(kind: .ghost))
             }
-            Hint(text: "Models, jobs and app data: \(app.queue.paths.home.path)", mono: true)
+            Hint(text: "Jobs and app data: \(app.queue.paths.home.path)", mono: true)
             HStack {
                 Button("Show jobs folder") { NSWorkspace.shared.open(app.queue.paths.jobsDir) }.buttonStyle(QVUButtonStyle())
-                Button("Show models folder") {
-                    try? FileManager.default.createDirectory(at: app.queue.paths.modelsDir, withIntermediateDirectories: true)
-                    NSWorkspace.shared.open(app.queue.paths.modelsDir)
-                }.buttonStyle(QVUButtonStyle())
             }
             Divider().overlay(Theme.line)
             HeaderLabel(text: "Models")
             HStack {
                 Button("SeedVR2 models…") { app.showSettings = false; app.openInstallSheet() }.buttonStyle(QVUButtonStyle())
-                if app.queue.paths.models.honeInstalled {
+                if app.installedModels.honeInstalled {
                     Tag(text: "Hone installed", style: .live)
                 } else {
                     Button("Install Hone (5 MB)") { app.startInstall(.hone) }.buttonStyle(QVUButtonStyle()).disabled(app.installing)

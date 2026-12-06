@@ -1,28 +1,27 @@
 # QVU third-party notices
 
-QVU downloads model weights from Hugging Face; it bundles only the two SeedVR2 text embeddings. The weights stay under
-their own licences.
+QVU installs model weights through the shared Quantum model store (the Quantum Suite catalogue); it bundles only the SeedVR2
+positive text embedding. The weights stay under their own licences.
 
 ## SeedVR2 (3B, 7B, 7B sharp) — Apache License 2.0
 
 - Model: SeedVR2, Copyright (c) 2025 ByteDance Ltd. and/or its affiliates (ByteDance Seed, https://github.com/ByteDance-Seed/SeedVR,
   paper arXiv:2506.05301). Licensed under the Apache License, Version 2.0.
-- Official checkpoints: https://huggingface.co/ByteDance-Seed/SeedVR2-3B (revision 37255ff8cccfb01071b87f635a5948ca8d53117c:
-  `seedvr2_ema_3b.pth`, `ema_vae.pth`, `pos_emb.pt`, `neg_emb.pt`) and https://huggingface.co/ByteDance-Seed/SeedVR2-7B
+- Official checkpoints: Hugging Face repositories ByteDance-Seed/SeedVR2-3B (revision 37255ff8cccfb01071b87f635a5948ca8d53117c:
+  `seedvr2_ema_3b.pth`, `ema_vae.pth`, `pos_emb.pt`) and ByteDance-Seed/SeedVR2-7B
   (revision eb0c4281d41ba3767d4f14370f0e37e9e9180c16: `seedvr2_ema_7b.pth`, `seedvr2_ema_7b_sharp.pth`).
-- Installed from the MLX conversions https://huggingface.co/exalandru/seedvr2-8bit-mlx and
-  https://huggingface.co/exalandru/seedvr2-6bit-mlx (each file's source checkpoint and SHA-256 are in its `qvu-model.json`).
-  Changes (Apache-2.0 section 4): the DiT block Linear weights are quantised to MLX affine 8-bit (q8) or 6-bit (q6) with group
+- Installed from the Quantum Suite MLX conversions (catalogue models `seedvr2-3b`, `seedvr2-7b`, `seedvr2-7b-sharp`, variants q8,
+  q6 and q4; each manifest records its source checkpoint, revision and the SHA-256 of every file).
+  Changes (Apache-2.0 section 4): the DiT block Linear weights are quantised to MLX affine 8-, 6- or 4-bit with group
   size 64, the other DiT tensors are stored as bfloat16; the VAE is stored as float16. No training or fine-tuning.
-- Bundled with QVU: `text_pos.safetensors` and `text_neg.safetensors`, the official positive / negative text embeddings
-  (`pos_emb.pt`, `neg_emb.pt` above), stored unchanged as bfloat16 safetensors (tensor `emb`).
+- Bundled with QVU: `text_pos.safetensors`, the official positive text embedding (`pos_emb.pt` above), stored unchanged as
+  bfloat16 safetensors (tensor `emb`).
 
 ## Real-ESRGAN realesr-general-x4v3 (Hone 1.0) — BSD 3-Clause License
 
 - Model: Real-ESRGAN, Copyright (c) 2021, Xintao Wang. https://github.com/xinntao/Real-ESRGAN
-- Weights: MLX fp16 conversion by mlx-community, https://huggingface.co/mlx-community/Real-ESRGAN-general-x4v3 (revision
-  e9a382fa779f227abf65ad49d4e5b90c1202d683): `model.safetensors` (realesr-general-x4v3) and `model_wdn.safetensors`
-  (realesr-general-wdn-x4v3). Used unchanged.
+- Weights: MLX fp16 conversions published in the Quantum Suite catalogue: `realesr-general-x4v3` and
+  `realesr-general-wdn-x4v3` (variant native, one `model/model.safetensors` each).
 
 ```
 BSD 3-Clause License

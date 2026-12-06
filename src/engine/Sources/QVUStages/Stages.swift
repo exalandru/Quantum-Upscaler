@@ -68,7 +68,8 @@ public final class HoneStage {
         defer { Memory.cacheLimit = previousCacheLimit; Memory.clearCache() }    // serve mode: SeedVR2 keeps its own limit
         Memory.cacheLimit = Int((Double(ProcessInfo.processInfo.environment["QVU_HONE_CACHE_GB"] ?? "") ?? 8.0) * 1e9)
         let net = try HoneNet(dniWeight: HoneMath.dniWeight(noise: values.noise),
-                              dir: (job.params["weights"] as? String).map { URL(fileURLWithPath: $0) } ?? HoneNet.environmentDir)
+                              general: (job.params["weights"] as? String).map { URL(fileURLWithPath: $0) },
+                              wdn: (job.params["weights_wdn"] as? String).map { URL(fileURLWithPath: $0) })
         let monitor = FootprintMonitor(events: events)
         monitor.start()
         let enc = try ProResEncoder(path: job.output, width: tw, height: th, fps: info.fps, kind: .intermediate)

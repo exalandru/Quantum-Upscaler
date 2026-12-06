@@ -1,0 +1,21 @@
+{
+  "input" : "\/x.mov",
+  "output" : "<ROOT>\/jobs\/g2\/stage-1.mov",
+  "params" : {
+    "details" : 0,
+    "grain" : 0,
+    "grain_size" : 1,
+    "mode" : "auto",
+    "noise" : 0,
+    "recover" : 0.20000000000000001,
+    "scale" : "3840x2160",
+    "seed" : 42,
+    "sharpen" : 0,
+    "stab_band" : "fine",
+    "stab_radius" : 4,
+    "stabilise" : false,
+    "weights" : "<STORE:realesr-general-x4v3:model/model.safetensors>",
+    "weights_wdn" : "<STORE:realesr-general-wdn-x4v3:model/model.safetensors>"
+  },
+  "stage" : "hone"
+}

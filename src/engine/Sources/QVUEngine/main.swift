@@ -101,7 +101,7 @@ if args.first == "convert" {
     // bf16 / fp16 DiT safetensors -> MLX affine q8 / q6 + qvu-model.json.
     func flag(_ n: String) -> String? { args.firstIndex(of: n).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } }
     guard let model = flag("--model"), let bits = flag("--bits").flatMap(Int.init), let dit = flag("--dit"), let out = flag("--out") else {
-        events.error("usage: qvu-engine convert --model 3b|7b|7b_sharp --bits 8|6 --dit <bf16|fp16 safetensors> --out <dir> [--source-repo R --source-revision V --source-file F --source-sha256 S]")
+        events.error("usage: qvu-engine convert --model 3b|7b|7b_sharp --bits 8|6|4 --dit <bf16|fp16 safetensors> --out <dir> [--source-repo R --source-revision V --source-file F --source-sha256 S]")
         exit(2)
     }
     let started = Date()

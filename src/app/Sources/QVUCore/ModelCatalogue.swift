@@ -1,208 +1,107 @@
 import Foundation
+import QuantumStore
 
-/// Weight precision of the SeedVR2 DiT: MLX affine quantisation of the block Linear weights, group size 64, converted from the
-/// official ByteDance checkpoints by `tools/publish-seedvr2-weights.sh` (the VAE is always fp16).
+/// Weight precision of the SeedVR2 DiT: MLX affine quantisation of the block Linear weights, group size 64. Each case is a
+/// variant of the store's `seedvr2-*` models (the VAE is always fp16 and ships in the same manifest).
 public enum SeedPrecision: String, Codable, Sendable, CaseIterable {
-    case q8, q6
-    public var bits: Int { self == .q8 ? 8 : 6 }
+    case q8, q6, q4
+    public var bits: Int { switch self { case .q8: 8; case .q6: 6; case .q4: 4 } }
     public var label: String { rawValue }
-    public init?(bits: Int) { switch bits { case 8: self = .q8; case 6: self = .q6; default: return nil } }
+    public init?(bits: Int) { switch bits { case 8: self = .q8; case 6: self = .q6; case 4: self = .q4; default: return nil } }
+    /// The store variant of this precision.
+    public var variant: Variant { Variant(rawValue: rawValue)! }
 }
 
-// MARK: - Catalogue (what can be installed, pinned to a revision)
+// MARK: - Store identity
 
-/// One file of a Hugging Face repository at a pinned revision, with its LFS SHA-256 and size.
-public struct HFFile: Equatable, Sendable {
-    public var path: String
-    public var bytes: Int64
-    public var sha256: String
-    public init(_ path: String, bytes: Int64, sha256: String) { self.path = path; self.bytes = bytes; self.sha256 = sha256 }
+/// One installable unit of the store: a model at a variant.
+public struct ModelKey: Hashable, Sendable, Comparable {
+    public var modelId: String
+    public var variant: Variant
+    public init(_ modelId: String, _ variant: Variant) { self.modelId = modelId; self.variant = variant }
+    public static func < (a: ModelKey, b: ModelKey) -> Bool { (a.modelId, a.variant.rawValue) < (b.modelId, b.variant.rawValue) }
 }
 
-public struct HFSource: Equatable, Sendable {
-    public var repo: String
-    public var revision: String
-    public var url: URL { URL(string: "https://huggingface.co/\(repo)/tree/\(revision)")! }
-}
-
-public struct Licence: Equatable, Sendable {
-    public var name: String
-    public var holder: String
-    public var url: URL
+/// The catalogue ids QVU uses and the logical paths of their published layout (store spec §2.1).
+public enum StoreModels {
+    public static func seedvr2(_ m: SeedModel) -> String { "seedvr2-" + m.rawValue.replacingOccurrences(of: "_", with: "-") }
+    public static let honeGeneral = "realesr-general-x4v3"
+    public static let honeDenoise = "realesr-general-wdn-x4v3"
+    public static let ditPath = "dit/dit.safetensors"
+    public static let vaePath = "vae/vae.safetensors"
+    public static let honePath = "model/model.safetensors"
 }
 
 public enum ModelCatalogue {
-    /// QVU's SeedVR2 repositories, one per precision: the official ByteDance checkpoints (ByteDance-Seed/SeedVR2-3B and -7B)
-    /// converted by `tools/publish-seedvr2-weights.sh`. Each holds `seedvr2-3b/`, `seedvr2-7b/`, `seedvr2-7b-sharp/`
-    /// (`dit.safetensors` + `qvu-model.json`) and `seedvr2-vae/` (`vae.safetensors` + `qvu-model.json`, the same in both); a
-    /// folder is installed as is.
-    public static func seedvr2Source(_ p: SeedPrecision) -> HFSource {
-        switch p {
-        case .q8: HFSource(repo: "exalandru/seedvr2-8bit-mlx", revision: "df361a971c9edf5da29e283cf3aa44c1d6b4fe71")
-        case .q6: HFSource(repo: "exalandru/seedvr2-6bit-mlx", revision: "2cbb1b3c9eec40d78676d61bfbaba55299e841e1")
-        }
-    }
-    public static let honeSource = HFSource(repo: "mlx-community/Real-ESRGAN-general-x4v3", revision: "e9a382fa779f227abf65ad49d4e5b90c1202d683")
-
-    public static let seedvr2Licence = Licence(name: "Apache-2.0", holder: "ByteDance Seed (SeedVR2), MLX conversion by exalandru",
-                                               url: URL(string: "https://github.com/ByteDance-Seed/SeedVR")!)
-    public static let honeLicence = Licence(name: "BSD-3-Clause", holder: "Xintao Wang (Real-ESRGAN), MLX conversion by mlx-community",
-                                            url: URL(string: "https://huggingface.co/mlx-community/Real-ESRGAN-general-x4v3")!)
-
-    /// The DiT of a model at a precision: its folder in the precision's repository (weights, then the manifest).
-    public static func ditFiles(_ m: SeedModel, _ p: SeedPrecision) -> [HFFile] {
-        let f = InstalledModels.folderName(m)
-        let (dit, manifest): ((Int64, String), (Int64, String)) = switch (m, p) {
-        case (.b3, .q8): ((3_660_684_464, "2d0a358c119314715ddd078392f279d4a7c03a9ea42cfd921358a7c3f143c5f4"), (692, "ae16730377a0139c1e39c2e2f435dd53bdb73d902dbd8104287bc5b52f39f841"))
-        case (.b3, .q6): ((2_828_049_392, "0b6192835206d652b6d6b2ae5c3b8389c1853eb14c4e1e111a498ec9a6f7bd06"), (692, "7ad3ccf70cff19e95034e46686c941fc6d9bf1a8f338ea232144a3a039f63167"))
-        case (.b7, .q8): ((8_835_278_560, "6092ae44bb1fd513e20c5abd70dea88cd5bd0074aa6b611352ab701d40e9bd97"), (692, "370d384893892cdb239a661358033282e0c761c22de01b09252919c422639b2d"))
-        case (.b7, .q6): ((6_796_846_688, "f0109b740515bcc70fed245efc2b9405eb4feab3892f84852752b5290aedf40d"), (692, "9095507c00c2e0cc5708cf5e8b255523b6415bba2aeaf480c7760e88bc93a297"))
-        case (.b7sharp, .q8): ((8_835_278_568, "0a2d024cd5a3600f3602abdb4a2a99645dd2a00f697048726717111e04798913"), (704, "438f0e5c339647cfcecbbf30f1f67da26754a1f718b149e8afdfa8d92d33b15c"))
-        case (.b7sharp, .q6): ((6_796_846_696, "3a6a09f4458412c8b8f44061b8ab06a419ad6b045f2b2fb30c61235746aec21f"), (704, "edbfeec734695362ab5e14c954631450117388e5075a701c6642c85b4e3c89fa"))
-        }
-        return [HFFile("\(f)/\(InstalledModels.ditName)", bytes: dit.0, sha256: dit.1),
-                HFFile("\(f)/\(InstalledModels.manifestName)", bytes: manifest.0, sha256: manifest.1)]
-    }
-    /// The VAE all three models share (installed once, from the repository of the first precision installed).
-    public static let vaeFiles = [
-        HFFile("seedvr2-vae/vae.safetensors", bytes: 501_324_870, sha256: "fe73f001f4be80912577aa190fea88cce161787eff5ad08af27c4233c6d04a91"),
-        HFFile("seedvr2-vae/qvu-model.json", bytes: 526, sha256: "f8e485623867ab18f845a8c81866cfb156657abd3ccbeeff49730a962f0d889f"),
-    ]
-    /// Hone (Real-ESRGAN general x4v3 + its denoise twin), MLX fp16, used unchanged.
-    public static let honeFiles = [
-        HFFile("model.safetensors", bytes: 2_434_666, sha256: "86f4714b7420203457f2b70a24ee52640098acb2b3fc4ceb5eab120de96b4265"),
-        HFFile("model_wdn.safetensors", bytes: 2_434_666, sha256: "f321fe29403f2e424baff83fd7aa37c039a86289108902fbea3dea65cdbe89a8"),
-    ]
-
-    public static func ditBytes(_ m: SeedModel, _ p: SeedPrecision) -> Int64 { ditFiles(m, p).reduce(0) { $0 + $1.bytes } }
-    public static var vaeBytes: Int64 { vaeFiles.reduce(0) { $0 + $1.bytes } }
-
     /// Peak footprint of the DiT phase (engine `dit_peak_gb`) of the reference job, SeedVR2 ×2 of face closeup 480p, 21 frames
     /// (1708x960), measured with the converted files. 7B is the 7B sharp measurement (same architecture and file sizes).
+    /// q4 is UNMEASURED: extrapolated linearly from q8 and q6 (the DiT weights shrink by the same step).
     public static func ditPhasePeakGB(_ m: SeedModel, _ p: SeedPrecision) -> Double {
         switch (m, p) {
         case (.b3, .q8): 11.3
         case (.b3, .q6): 9.7
+        case (.b3, .q4): 8.1
         case (_, .q8): 16.4
         case (_, .q6): 13.8
+        case (_, .q4): 11.2
         }
     }
 }
 
-// MARK: - Installed models on disk
+// MARK: - What can be installed
 
-/// `<models>/` layout (one `qvu-model.json` manifest per folder, SHA-256 + size of each file):
-///
-///     seedvr2-3b/q8/dit.safetensors, seedvr2-3b/q6/…, seedvr2-7b/…, seedvr2-7b-sharp/…   quantised DiT, one folder per precision
-///     seedvr2-vae/vae.safetensors                                                            the shared VAE (fp16, unchanged)
-///     hone/model.safetensors, hone/model_wdn.safetensors                                     Real-ESRGAN (MLX fp16, unchanged)
-///     .downloads/<install id>/<file>[.part]                                                  resumable downloads (deleted after install)
+/// What can be installed: a SeedVR2 model at one precision, or Hone (two store models).
+public enum InstallTarget: Equatable, Hashable, Sendable {
+    case seedvr2(SeedModel, SeedPrecision)
+    case hone
+
+    public var id: String {
+        switch self { case .seedvr2(let m, let p): "\(StoreModels.seedvr2(m))-\(p.rawValue)"; case .hone: "hone" }
+    }
+    public var title: String {
+        switch self { case .seedvr2(let m, let p): "SeedVR2 \(m.label) \(p.label)"; case .hone: "Hone 1.0 (Real-ESRGAN)" }
+    }
+    /// The store models this target consists of.
+    public var keys: [ModelKey] {
+        switch self {
+        case .seedvr2(let m, let p): [ModelKey(StoreModels.seedvr2(m), p.variant)]
+        case .hone: [ModelKey(StoreModels.honeGeneral, .native), ModelKey(StoreModels.honeDenoise, .native)]
+        }
+    }
+    public func isInstalled(_ models: InstalledModels) -> Bool { keys.allSatisfy { models.installed.contains($0) } }
+}
+
+/// A snapshot of what the store holds for QVU: the (model, variant) pairs QVU requires AND that are installed at the required
+/// release, with their catalogue sizes. Built by `ModelSource.reload()`; synchronous readers (views, runtime selection) use it.
 public struct InstalledModels: Equatable, Sendable {
-    public var root: URL
-    public init(root: URL) { self.root = root }
+    public var installed: Set<ModelKey>
+    /// Download size of each (model, variant) as the catalogue states it (`totalBytes`).
+    public var catalogueBytes: [ModelKey: Int64]
 
-    public static let manifestName = "qvu-model.json"
-    public static let ditName = "dit.safetensors"
-    public static let vaeName = "vae.safetensors"
-
-    public static func folderName(_ m: SeedModel) -> String { "seedvr2-\(m.rawValue.replacingOccurrences(of: "_", with: "-"))" }
-    public func ditFolder(_ m: SeedModel, _ p: SeedPrecision) -> URL { root.appendingPathComponent(Self.folderName(m)).appendingPathComponent(p.rawValue) }
-    public func dit(_ m: SeedModel, _ p: SeedPrecision) -> URL { ditFolder(m, p).appendingPathComponent(Self.ditName) }
-    public var vaeFolder: URL { root.appendingPathComponent("seedvr2-vae") }
-    public var vae: URL { vaeFolder.appendingPathComponent(Self.vaeName) }
-    public var honeFolder: URL { root.appendingPathComponent("hone") }
-    public var downloadsDir: URL { root.appendingPathComponent(".downloads") }
-
-    static func exists(_ u: URL) -> Bool { FileManager.default.fileExists(atPath: u.path) }
-    static func hasManifest(_ folder: URL) -> Bool { exists(folder.appendingPathComponent(manifestName)) }
-
-    public var vaeInstalled: Bool { Self.exists(vae) && Self.hasManifest(vaeFolder) }
-    public func ditInstalled(_ m: SeedModel, _ p: SeedPrecision) -> Bool { Self.exists(dit(m, p)) && Self.hasManifest(ditFolder(m, p)) }
-    public var honeInstalled: Bool {
-        ModelCatalogue.honeFiles.allSatisfy { Self.exists(honeFolder.appendingPathComponent($0.path)) } && Self.hasManifest(honeFolder)
+    public init(installed: Set<ModelKey> = [], catalogueBytes: [ModelKey: Int64] = [:]) {
+        self.installed = installed; self.catalogueBytes = catalogueBytes
     }
 
-    /// Precisions that can run (quantised DiT plus the shared VAE).
-    public func precisions(for m: SeedModel) -> [SeedPrecision] {
-        guard vaeInstalled else { return [] }
-        return SeedPrecision.allCases.filter { ditInstalled(m, $0) }
-    }
+    public func ditInstalled(_ m: SeedModel, _ p: SeedPrecision) -> Bool { installed.contains(ModelKey(StoreModels.seedvr2(m), p.variant)) }
+    /// A SeedVR2 variant carries its VAE: installed means runnable.
+    public var vaeInstalled: Bool { installed.contains { $0.modelId.hasPrefix("seedvr2-") } }
+    public var honeInstalled: Bool { InstallTarget.hone.isInstalled(self) }
+
+    /// Precisions that can run.
+    public func precisions(for m: SeedModel) -> [SeedPrecision] { SeedPrecision.allCases.filter { ditInstalled(m, $0) } }
 
     /// Models that can run, in the order of `SeedModel.allCases`.
     public var available: [(model: SeedModel, precisions: [SeedPrecision])] {
         SeedModel.allCases.compactMap { let p = precisions(for: $0); return p.isEmpty ? nil : ($0, p) }
     }
 
-    public static func folderBytes(_ u: URL) -> Int64 {
-        let files = (try? FileManager.default.contentsOfDirectory(at: u, includingPropertiesForKeys: [.fileSizeKey])) ?? []
-        return files.reduce(0) { $0 + Int64((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+    public func bytes(_ m: SeedModel, _ p: SeedPrecision) -> Int64? { catalogueBytes[ModelKey(StoreModels.seedvr2(m), p.variant)] }
+    public func bytes(of t: InstallTarget) -> Int64? {
+        let all = t.keys.map { catalogueBytes[$0] }
+        return all.contains(where: { $0 == nil }) ? nil : all.reduce(0) { $0 + $1! }
     }
-    public func bytes(for m: SeedModel) -> Int64 { SeedPrecision.allCases.reduce(0) { $0 + Self.folderBytes(ditFolder(m, $1)) } }
-    public var totalBytes: Int64 {
-        SeedModel.allCases.reduce(0) { $0 + bytes(for: $1) } + Self.folderBytes(vaeFolder) + Self.folderBytes(honeFolder)
-    }
-
-    /// Removes one installed precision; the shared VAE goes when no SeedVR2 model is left.
-    public func remove(_ m: SeedModel, _ p: SeedPrecision) throws {
-        let fm = FileManager.default
-        if Self.exists(ditFolder(m, p)) { try fm.removeItem(at: ditFolder(m, p)) }
-        let parent = ditFolder(m, p).deletingLastPathComponent()
-        if (try? fm.contentsOfDirectory(atPath: parent.path))?.filter({ !$0.hasPrefix(".") }).isEmpty == true { try? fm.removeItem(at: parent) }
-        if SeedModel.allCases.allSatisfy({ mm in SeedPrecision.allCases.allSatisfy { !ditInstalled(mm, $0) } }), Self.exists(vaeFolder) {
-            try fm.removeItem(at: vaeFolder)
-        }
-    }
-
-    /// Removes an installed target (a SeedVR2 precision, with the shared VAE when it is the last one; or Hone).
-    public func remove(_ t: InstallTarget) throws {
-        switch t {
-        case .seedvr2(let m, let p): try remove(m, p)
-        case .hone: if Self.exists(honeFolder) { try FileManager.default.removeItem(at: honeFolder) }
-        }
-    }
-
-    /// Bytes that removing `t` frees: its folder, plus the shared VAE when no other SeedVR2 precision stays installed.
-    public func bytesFreed(by t: InstallTarget) -> Int64 {
-        switch t {
-        case .hone: return Self.folderBytes(honeFolder)
-        case .seedvr2(let m, let p):
-            let others = SeedModel.allCases.contains { mm in SeedPrecision.allCases.contains { (mm, $0) != (m, p) && ditInstalled(mm, $0) } }
-            return Self.folderBytes(ditFolder(m, p)) + (others ? 0 : Self.folderBytes(vaeFolder))
-        }
-    }
-}
-
-// MARK: - Manifest (qvu-model.json)
-
-/// The manifest of an installed folder (downloaded with a SeedVR2 DiT or VAE, written by `qvu-engine convert` and
-/// `tools/publish-seedvr2-weights.sh`; written by the installer for Hone).
-public struct ModelManifest: Codable, Equatable, Sendable {
-    public struct File: Codable, Equatable, Sendable { public var path: String; public var bytes: Int64; public var sha256: String }
-    public struct Source: Codable, Equatable, Sendable { public var repo: String; public var revision: String; public var file: String?; public var sha256: String? }
-    public var formatVersion: Int
-    public var kind: String               // "seedvr2-dit" | "seedvr2-vae" | "hone"
-    public var model: String?
-    public var bits: Int?
-    public var groupSize: Int?
-    public var source: Source?
-    public var files: [File]
-    public var totalBytes: Int64?
-    public var licence: String?
-
-    public static func load(folder: URL) throws -> ModelManifest {
-        let url = folder.appendingPathComponent(InstalledModels.manifestName)
-        guard let d = try? Data(contentsOf: url) else {
-            throw WeightIntegrityError(message: "\(InstalledModels.manifestName) is missing in \(folder.path); QVU will not run on unverified weights. Reinstall the model from Models…")
-        }
-        do { return try JSONDecoder().decode(ModelManifest.self, from: d) } catch {
-            throw WeightIntegrityError(message: "\(url.path) is unreadable (\(error.localizedDescription)). Reinstall the model from Models…")
-        }
-    }
-
-    public func write(folder: URL) throws {
-        let e = JSONEncoder(); e.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        try JobStore.atomicWrite(e.encode(self), to: folder.appendingPathComponent(InstalledModels.manifestName))
-    }
+    /// Catalogue size of everything installed (a VAE shared by several SeedVR2 variants is counted once per variant).
+    public var totalBytes: Int64 { installed.reduce(0) { $0 + (catalogueBytes[$1] ?? 0) } }
 }
 
 // MARK: - What a SeedVR2 stage runs on
@@ -213,7 +112,7 @@ public struct EffectiveRuntime: Equatable, Sendable {
     /// Shown on the Precision control when the request could not be honoured.
     public var note: String?
 
-    /// Key of the memory-calibration family: "mlx-q8" or "mlx-q6".
+    /// Key of the memory-calibration family: "mlx-q8", "mlx-q6" or "mlx-q4".
     public var family: String { "mlx-\(precision.rawValue)" }
     public var label: String { "MLX \(precision.label)" }
 }
@@ -234,7 +133,7 @@ public enum RuntimeSelection {
             switch self {
             case .familyNotAvailable(let k): return "\(k.title) is not available in this build yet: its models are not installable and the engine cannot run it. Remove the stage or use SeedVR2 / Hone."
             case .ltxOutputTooLarge(let l): return "LTX only upscales ×2 up to \(RuntimeSelection.ltxMaxOutputLines) lines, and this stage would output \(l) lines. Use a smaller input (up to \(RuntimeSelection.ltxMaxOutputLines / 2) lines), or chain Hone, SeedVR2 or Kandinsky for larger sizes."
-            case .notInstalled(let m): return "SeedVR2 \(m) is not installed. Install it from Models… in the toolbar (it downloads the weights from Hugging Face)."
+            case .notInstalled(let m): return "SeedVR2 \(m) is not installed. Install it from Models… in the toolbar (it installs the weights from the shared model store)."
             case .noEngine: return "MLX engine (qvu-engine) not found"
             }
         }
@@ -272,5 +171,57 @@ public enum RuntimeSelection {
             size = Resolution.output(of: st, input: size)
         }
         return nil
+    }
+}
+
+// MARK: - Precision recommendation from the Mac's RAM
+
+/// Which precision fits this Mac. Precision changes the size of the DiT weights, so it changes the memory of the DiT phase
+/// of a job; the VAE phases (and with them the peak of larger jobs) are the same for q8 and q6. The rule: the highest precision
+/// whose measured DiT-phase peak (reference job: SeedVR2 ×2 of a 480p shot, 21 frames, 1708x960) plus the memory gate's
+/// headroom (8 GB) fits in this Mac's RAM. The sheet also shows the whole-job peak of the reference job from the memory model
+/// (`MemoryModelSet`, measured seeds refined by every finished run). When nothing fits it says which Mac size q6 needs.
+public struct InstallRecommendation: Equatable, Sendable {
+    public static let referencePixels = 1708 * 960
+    public static let referenceBatch = 21
+    public static let headroomGB = 8.0
+    public static let macMemoryTiersGB = [16, 24, 32, 36, 48, 64, 96, 128, 192, 256, 512]
+
+    public struct Option: Equatable, Sendable, Identifiable {
+        public var id: SeedPrecision { precision }
+        public var precision: SeedPrecision
+        /// Measured DiT-phase peak footprint of the reference job.
+        public var ditPeakGB: Double
+        /// Whole reference job (memory model).
+        public var jobPeakGB: Double
+        public var fits: Bool
+        public var recommended: Bool
+        public var diskBytes: Int64
+    }
+    public var model: SeedModel
+    public var ramGB: Double
+    public var options: [Option]
+    public var recommended: SeedPrecision
+    /// Smallest standard Mac whose RAM holds q6's DiT phase plus the headroom, when nothing fits this one.
+    public var minimumMacGB: Int?
+
+    public var fits: Bool { options.contains { $0.fits } }
+
+    public static func evaluate(model: SeedModel, ramGB: Double, memory: MemoryModelSet = .seeded, sizes: InstalledModels = InstalledModels()) -> InstallRecommendation {
+        var opts: [Option] = SeedPrecision.allCases.map { p in
+            let dit = ModelCatalogue.ditPhasePeakGB(model, p)
+            let job = memory.model("mlx-\(p.rawValue)").estimate(outputPixels: referencePixels, batch: referenceBatch)
+            return Option(precision: p, ditPeakGB: dit, jobPeakGB: job, fits: dit + headroomGB <= ramGB + 1e-9, recommended: false,
+                          diskBytes: sizes.bytes(model, p) ?? 0)
+        }
+        let smallest = SeedPrecision.allCases.last!
+        let best = opts.first(where: \.fits)?.precision ?? smallest
+        for i in opts.indices { opts[i].recommended = opts[i].precision == best }
+        var minimum: Int? = nil
+        if !opts.contains(where: \.fits) {
+            let need = ModelCatalogue.ditPhasePeakGB(model, smallest) + headroomGB
+            minimum = macMemoryTiersGB.first { Double($0) >= need } ?? Int(need.rounded(.up))
+        }
+        return InstallRecommendation(model: model, ramGB: ramGB, options: opts, recommended: best, minimumMacGB: minimum)
     }
 }

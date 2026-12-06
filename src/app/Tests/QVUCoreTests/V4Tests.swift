@@ -5,10 +5,10 @@ import os
 private func tmp() -> URL { FileManager.default.temporaryDirectory.appendingPathComponent("qvu-v4-\(UUID().uuidString)") }
 
 final class RuntimeSelectionTests: XCTestCase {
-    func testQ8IsTheDefaultPrecisionAndOnlyQ8AndQ6Exist() throws {
+    func testQ8IsTheDefaultPrecisionAndTheStoreVariantsAreQ8Q6Q4() throws {
         XCTAssertEqual(SeedVR2Params().precision, .q8)
-        XCTAssertEqual(SeedPrecision.allCases, [.q8, .q6])
-        XCTAssertEqual(SeedPrecision.q6.bits, 6); XCTAssertEqual(SeedPrecision(bits: 8), .q8); XCTAssertNil(SeedPrecision(bits: 16))
+        XCTAssertEqual(SeedPrecision.allCases, [.q8, .q6, .q4])
+        XCTAssertEqual(SeedPrecision.q6.bits, 6); XCTAssertEqual(SeedPrecision.q4.bits, 4); XCTAssertEqual(SeedPrecision(bits: 8), .q8); XCTAssertEqual(SeedPrecision(bits: 4), .q4); XCTAssertNil(SeedPrecision(bits: 16))
         var d = SeedVR2Params(); d.precision = .q6
         XCTAssertEqual(try JSONDecoder().decode(SeedVR2Params.self, from: JSONEncoder().encode(d)), d)
         XCTAssertThrowsError(try JSONDecoder().decode(SeedPrecision.self, from: Data(#""int8""#.utf8)))      // no compatibility with the old names
@@ -16,9 +16,7 @@ final class RuntimeSelectionTests: XCTestCase {
     }
 
     func testInstalledModelRunsInTheRequestedPrecision() throws {
-        let root = tmp(); defer { try? FileManager.default.removeItem(at: root) }
-        let models = InstalledModels(root: root)
-        try makeWeights(models: models, model: .b7sharp, precisions: [.q8, .q6])
+        let models = installedModels(.b7sharp, [.q8, .q6])
         XCTAssertEqual(models.precisions(for: .b7sharp), [.q8, .q6])
         var p = SeedVR2Params(model: .b7sharp)
         var e = try RuntimeSelection.resolve(p, models: models)
@@ -26,12 +24,13 @@ final class RuntimeSelectionTests: XCTestCase {
         p.precision = .q6
         e = try RuntimeSelection.resolve(p, models: models)
         XCTAssertEqual(e.family, "mlx-q6"); XCTAssertNil(e.note)
+        p.precision = .q4                                              // q4 is a store variant too: not installed here, falls back
+        e = try RuntimeSelection.resolve(p, models: models)
+        XCTAssertEqual(e.precision, .q8); XCTAssertEqual(e.note, "q4 is not installed: using q8")
     }
 
     func testMissingWeightsOrEngineRefuseAndPointToTheInstallSheet() throws {
-        let root = tmp(); defer { try? FileManager.default.removeItem(at: root) }
-        let models = InstalledModels(root: root)
-        try makeWeights(models: models, model: .b7sharp, precisions: [.q8])
+        let models = installedModels(.b7sharp, [.q8])
         for m in [SeedModel.b3, .b7] {
             XCTAssertThrowsError(try RuntimeSelection.resolve(SeedVR2Params(model: m), models: models), m.label) {
                 XCTAssertEqual($0 as? RuntimeSelection.Unavailable, .notInstalled(model: m.label))
@@ -47,49 +46,49 @@ final class RuntimeSelectionTests: XCTestCase {
         XCTAssertThrowsError(try RuntimeSelection.resolve(SeedVR2Params(model: .b7sharp), models: models, engineAvailable: false)) {
             XCTAssertEqual($0 as? RuntimeSelection.Unavailable, .noEngine)
         }
-        // a DiT without its manifest, or without the shared VAE, does not count as installed
-        let half = tmp(); defer { try? FileManager.default.removeItem(at: half) }
-        let hm = InstalledModels(root: half)
-        try makeWeights(models: hm, model: .b7, precisions: [.q8])
-        try FileManager.default.removeItem(at: hm.ditFolder(.b7, .q8).appendingPathComponent("qvu-model.json"))
-        XCTAssertEqual(hm.precisions(for: .b7), [])
-        try makeWeights(models: hm, model: .b3, precisions: [.q6])
-        try FileManager.default.removeItem(at: hm.vaeFolder)
-        XCTAssertEqual(hm.precisions(for: .b3), [])
     }
 
     func testEngineParamsNameTheWeightFiles() {
-        var paths = Paths.testing(home: tmp())
+        let paths = Paths.testing(home: tmp())
         let st = Stage.seedvr2(.init(model: .b7sharp, output: .x4))
-        let p = QueueController.seedParams(st, seed: 7, batchOverride: nil, effective: EffectiveRuntime(precision: .q6, note: nil), paths: paths)
+        let dit = URL(fileURLWithPath: "/store/blobs/sha256/aa/dit"), vae = URL(fileURLWithPath: "/store/blobs/sha256/bb/vae")
+        let p = QueueController.seedParams(st, seed: 7, batchOverride: nil, effective: EffectiveRuntime(precision: .q6, note: nil), dit: dit, vae: vae, textPos: paths.textPos,
+                                           bits: 6, groupSize: 64)
         XCTAssertEqual(p["precision"] as? String, "q6"); XCTAssertNil(p["runtime"]); XCTAssertNil(p["mlx_dir"])
-        XCTAssertEqual(p["dit"] as? String, paths.home.appendingPathComponent("models/seedvr2-7b-sharp/q6/dit.safetensors").path)
-        XCTAssertEqual(p["vae"] as? String, paths.home.appendingPathComponent("models/seedvr2-vae/vae.safetensors").path)
+        XCTAssertEqual(p["bits"] as? Int, 6); XCTAssertEqual(p["group_size"] as? Int, 64)
+        XCTAssertEqual(p["dit"] as? String, dit.path)
+        XCTAssertEqual(p["vae"] as? String, vae.path)
         XCTAssertEqual(p["text_pos"] as? String, paths.textPos.path)
         XCTAssertTrue(FileManager.default.fileExists(atPath: paths.textPos.path), "the text embedding is bundled: \(paths.textPos.path)")
         XCTAssertEqual(p["seed"] as? Int, 7); XCTAssertEqual(p["batch"] as? String, "auto")
-        let one = QueueController.seedParams(st, seed: 7, batchOverride: 1, effective: EffectiveRuntime(precision: .q8, note: nil), paths: paths)
+        let one = QueueController.seedParams(st, seed: 7, batchOverride: 1, effective: EffectiveRuntime(precision: .q8, note: nil), dit: dit, vae: vae, textPos: paths.textPos,
+                                             bits: 8, groupSize: 64)
         XCTAssertEqual(one["batch"] as? String, "1")
-        XCTAssertEqual(QueueController.honeParams(.hone(), paths: paths)["weights"] as? String, paths.home.appendingPathComponent("models/hone").path)
+        let h = QueueController.honeParams(.hone(), weights: URL(fileURLWithPath: "/store/g"), weightsWdn: URL(fileURLWithPath: "/store/w"))
+        XCTAssertEqual(h["weights"] as? String, "/store/g"); XCTAssertEqual(h["weights_wdn"] as? String, "/store/w")
     }
 
     func testStatusBarListsInstalledModelsAndPointsToTheSheet() throws {
-        let root = tmp(); defer { try? FileManager.default.removeItem(at: root) }
-        var paths = Paths.testing(home: root)
-        let none = SystemInfo.modelStatus(paths: paths)
+        let none = SystemInfo.modelStatus(models: InstalledModels())
         XCTAssertEqual(none.count, 1); XCTAssertFalse(none[0].present); XCTAssertTrue(none[0].detail?.contains("Models…") == true)
-        try makeWeights(models: paths.models, model: .b7sharp, precisions: [.q8, .q6])
-        try makeWeights(models: paths.models, model: .b3, precisions: [.q6])
-        let s = SystemInfo.modelStatus(paths: paths)[0]
+        var m = installedModels(.b7sharp, [.q8, .q6])
+        m.installed.formUnion(installedModels(.b3, [.q6]).installed)
+        m.catalogueBytes = Dictionary(uniqueKeysWithValues: m.installed.map { ($0, 1_000_000) })
+        let s = SystemInfo.modelStatus(models: m)[0]
         XCTAssertTrue(s.present); XCTAssertEqual(s.detail, "3B q6, 7B sharp q8+q6")
-        XCTAssertGreaterThan(s.bytes, 0)
+        XCTAssertEqual(s.bytes, 3_000_000)
+        m.installed.formUnion(InstallTarget.hone.keys)
+        XCTAssertEqual(SystemInfo.modelStatus(models: m)[0].detail, "3B q6, 7B sharp q8+q6, Hone")
+        // one of the two Hone models alone is not Hone
+        var half = InstalledModels(installed: [ModelKey("realesr-general-x4v3", .native)])
+        XCTAssertFalse(half.honeInstalled); half.installed.insert(ModelKey("realesr-general-wdn-x4v3", .native)); XCTAssertTrue(half.honeInstalled)
     }
 }
 
 final class MemoryFamilyTests: XCTestCase {
     func testEachPrecisionHasItsOwnCurve() {
         let set = MemoryModelSet.seeded
-        XCTAssertEqual(MemoryModelSet.families, ["mlx-q8", "mlx-q6"])
+        XCTAssertEqual(MemoryModelSet.families, ["mlx-q8", "mlx-q6", "mlx-q4"])
         // seeded points are reproduced
         for f in MemoryModelSet.families {
             XCTAssertFalse(MemoryModel.seedPoints(family: f).isEmpty, f)
@@ -129,64 +128,11 @@ final class MemoryFamilyTests: XCTestCase {
     }
 }
 
-final class WeightVerifierTests: XCTestCase {
-    func testVerifiesOncePerNewFileAndCaches() throws {
-        let root = tmp(); defer { try? FileManager.default.removeItem(at: root) }
-        let models = InstalledModels(root: root)
-        try makeWeights(models: models, model: .b7sharp, precisions: [.q8])
-        let dir = models.ditFolder(.b7sharp, .q8)
-        let cache = root.appendingPathComponent("verified.json")
-        let v = WeightVerifier(cacheFile: cache)
-        try v.verify(folder: dir, files: ["dit.safetensors"])
-        try v.verifyAll(folder: models.vaeFolder)
-        XCTAssertEqual(v.hashedFiles, 2)
-        try v.verify(folder: dir, files: ["dit.safetensors"])
-        XCTAssertEqual(v.hashedFiles, 2, "second verify is served from the cache")
-        let v2 = WeightVerifier(cacheFile: cache)                     // a new process: the cache file is read
-        try v2.verifyAll(folder: dir)
-        XCTAssertEqual(v2.hashedFiles, 0)
-    }
-
-    func testRefusesAChangedFileWithAClearMessage() throws {
-        let root = tmp(); defer { try? FileManager.default.removeItem(at: root) }
-        let models = InstalledModels(root: root)
-        try makeWeights(models: models, model: .b7sharp, precisions: [.q6])
-        let dir = models.ditFolder(.b7sharp, .q6)
-        let v = WeightVerifier(cacheFile: root.appendingPathComponent("verified.json"))
-        try v.verifyAll(folder: dir)
-        // same size, different content, newer mtime: the cache entry no longer applies and the hash differs
-        let target = dir.appendingPathComponent("dit.safetensors")
-        var bytes = try Data(contentsOf: target); bytes[10] ^= 0xFF
-        Thread.sleep(forTimeInterval: 0.05)
-        try bytes.write(to: target)
-        XCTAssertThrowsError(try v.verifyAll(folder: dir)) { e in
-            let m = (e as? WeightIntegrityError)?.message ?? ""
-            XCTAssertTrue(m.contains("dit.safetensors"), m); XCTAssertTrue(m.contains("does not match qvu-model.json"), m)
-            XCTAssertTrue(m.contains("will not run"), m); XCTAssertTrue(m.contains("Models…"), m)
-        }
-        // and keeps refusing (the bad result is not cached)
-        XCTAssertThrowsError(try v.verifyAll(folder: dir))
-    }
-
-    func testRefusesWrongSizeMissingFileAndMissingManifest() throws {
-        let root = tmp(); defer { try? FileManager.default.removeItem(at: root) }
-        let models = InstalledModels(root: root)
-        try makeWeights(models: models, model: .b7sharp, precisions: [.q8])
-        let v = WeightVerifier(cacheFile: root.appendingPathComponent("verified.json"))
-        try Data("short".utf8).write(to: models.vae)
-        XCTAssertThrowsError(try v.verifyAll(folder: models.vaeFolder)) { XCTAssertTrue(($0 as? WeightIntegrityError)?.message.contains("incomplete or damaged") == true) }
-        XCTAssertThrowsError(try v.verify(folder: models.vaeFolder, files: ["dit_bf16.safetensors"])) { XCTAssertTrue(($0 as? WeightIntegrityError)?.message.contains("not listed") == true) }
-        try FileManager.default.removeItem(at: models.vaeFolder.appendingPathComponent("qvu-model.json"))
-        XCTAssertThrowsError(try v.verifyAll(folder: models.vaeFolder)) { XCTAssertTrue(($0 as? WeightIntegrityError)?.message.contains("qvu-model.json is missing") == true, "\($0)") }
-    }
-}
-
 @MainActor
 final class HeadlessQueueTests: XCTestCase {
-    func testCLIStyleRunOnlyPicksItsOwnJob() throws {
+    func testCLIStyleRunOnlyPicksItsOwnJob() async throws {
         var paths = Paths.testing(home: tmp()); defer { try? FileManager.default.removeItem(at: paths.home) }
-        let q = QueueController(paths: paths)
-        try? makeHone(models: paths.models)          // offline: Hone counts as installed
+        let (q, env) = try await testQueue(paths: paths); defer { env.cleanUp() }
         let info = ShotInfo(width: 854, height: 480, fps: "24/1", frames: 145, duration: 6, codec: "prores")
         let theirs = q.enqueue(Job(shotPath: "/v/user.mov", info: info, pipeline: [.hone()]))
         let mine = q.enqueue(Job(shotPath: "/v/mine.mov", info: info, pipeline: [.hone()]))
@@ -368,8 +314,7 @@ final class MLXServerTests: XCTestCase {
         let s = server()
         _ = try await s.run(jobJSON: job()) { _ in }
         XCTAssertTrue(s.isRunning)
-        let q = QueueController(paths: paths)
-        try? makeHone(models: paths.models)          // offline: Hone counts as installed
+        let (q, env) = try await testQueue(paths: paths); defer { env.cleanUp() }
         q.willUseGPU = { s.stop() }
         q.start()
         XCTAssertFalse(s.isRunning, "the queue needs the GPU: the preview engine is stopped first")

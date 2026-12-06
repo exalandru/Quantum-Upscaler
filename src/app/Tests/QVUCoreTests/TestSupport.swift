@@ -1,39 +1,147 @@
 @preconcurrency import AVFoundation
+import CryptoKit
 import Foundation
+import QuantumStore
 @testable import QVUCore
 
-/// Installs fake weights the way the installer lays them out (tiny files, real SHA-256 manifests): the DiT of `model` at each
-/// precision plus the shared VAE.
-func makeWeights(models: InstalledModels, model: SeedModel, precisions: [SeedPrecision]) throws {
-    func folder(_ dir: URL, _ name: String, kind: String, bits: Int? = nil) throws {
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let d = Data((kind + name + String(repeating: "x", count: 4096)).utf8)
-        try d.write(to: dir.appendingPathComponent(name))
-        let m = ModelManifest(formatVersion: 1, kind: kind, model: bits == nil ? nil : model.rawValue, bits: bits, groupSize: bits == nil ? nil : 64,
-                              source: nil, files: [.init(path: name, bytes: Int64(d.count), sha256: try WeightVerifier.sha256(of: dir.appendingPathComponent(name)))],
-                              totalBytes: Int64(d.count), licence: "Apache-2.0")
-        try m.write(folder: dir)
+// MARK: - An in-memory model store
+
+/// In-memory `BlobTransport`: resources by URL string; optional pause (waits until the consumer cancels) and one-shot failure.
+final class FakeTransport: BlobTransport, @unchecked Sendable {
+    private let lock = NSLock()
+    private var resources: [String: Data] = [:]
+    private var _calls: [String] = []
+    private var pauseAfter: [String: Int] = [:]
+    private var failing: Set<String> = []
+
+    func register(_ url: String, _ data: Data) { lock.withLock { resources[url] = data } }
+    var calls: [String] { lock.withLock { _calls } }
+    func pauseOnce(_ url: String, afterBytes n: Int) { lock.withLock { pauseAfter[url] = n } }
+    func failAlways(_ url: String) { lock.withLock { _ = failing.insert(url) } }
+
+    func fetch(_ url: URL, from offset: Int64) async throws -> TransportResponse {
+        let key = url.absoluteString
+        let (data, pause, fail) = lock.withLock { () -> (Data?, Int?, Bool) in
+            _calls.append(key); return (resources[key], pauseAfter.removeValue(forKey: key), failing.contains(key))
+        }
+        guard let full = data, !fail else { throw URLError(.fileDoesNotExist) }
+        let body = full.subdata(in: Int(offset)..<full.count)
+        let stream = AsyncThrowingStream<Data, Error> { c in
+            let producer = Task {
+                var served = 0
+                while served < body.count {
+                    if let pause, served >= pause { try? await Task.sleep(for: .seconds(60)); c.finish(); return }
+                    var end = min(served + 1024, body.count)
+                    if let pause { end = min(end, pause) }
+                    c.yield(body.subdata(in: served..<end)); served = end
+                }
+                c.finish()
+            }
+            c.onTermination = { _ in producer.cancel() }
+        }
+        return TransportResponse(startOffset: offset, totalLength: Int64(full.count), body: stream)
     }
-    if !models.vaeInstalled { try folder(models.vaeFolder, InstalledModels.vaeName, kind: "seedvr2-vae") }
-    for p in precisions { try folder(models.ditFolder(model, p), InstalledModels.ditName, kind: "seedvr2-dit", bits: p.bits) }
 }
 
-/// Fake Hone weights in `<models>/hone` (the files the catalogue names, a manifest).
-func makeHone(models: InstalledModels) throws {
-    let dir = models.honeFolder
-    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-    var files: [ModelManifest.File] = []
-    for f in ModelCatalogue.honeFiles {
-        let d = Data(f.path.utf8)
-        try d.write(to: dir.appendingPathComponent(f.path))
-        files.append(.init(path: f.path, bytes: Int64(d.count), sha256: try WeightVerifier.sha256(of: dir.appendingPathComponent(f.path))))
+/// A temp store root, a fake transport serving a synthetic catalogue that mirrors the published layout (SeedVR2 `dit/dit.safetensors`
+/// + `vae/vae.safetensors`, Hone `model/model.safetensors`), and a `ModelSource` on them. Tiny files, real SHA-256 manifests.
+struct TestStoreEnv {
+    let root: URL
+    let store: ModelStore
+    let transport: FakeTransport
+    let source: ModelSource
+    let catalogueURL: String
+    let release = 2
+
+    static let repo = "quantum-suite/Fake-QVU-MLX"
+    static let revision = String(repeating: "b", count: 40)
+    static func remote(_ path: String) -> String { "https://huggingface.co/\(repo)/resolve/\(revision)/\(path)" }
+    /// Deterministic bytes that differ per tag (SHA-256 blocks of "tag#i").
+    static func data(_ tag: String, _ count: Int = 3000) -> Data {
+        var d = Data(); var i = 0
+        while d.count < count { d.append(contentsOf: SHA256.hash(data: Data("\(tag)#\(i)".utf8))); i += 1 }
+        return d.prefix(count)
     }
-    try ModelManifest(formatVersion: 1, kind: "hone", model: nil, bits: nil, groupSize: nil, source: nil, files: files, totalBytes: nil, licence: "BSD-3-Clause").write(folder: dir)
+
+    static func make(root: URL? = nil, sequence: Int = 1) async throws -> TestStoreEnv {
+        let root = root ?? FileManager.default.temporaryDirectory.appendingPathComponent("qvu-store-\(UUID().uuidString)", isDirectory: true)
+        let transport = FakeTransport()
+        var entries: [CatalogueEntry] = []
+        func entry(_ id: String, _ name: String, _ variants: [(Variant, [(logical: String, component: String, tag: String)])]) throws {
+            var refs: [String: CatalogueVariant] = [:]
+            for (variant, files) in variants {
+                var comps: [String: ComponentManifest] = [:]
+                var total: Int64 = 0
+                for f in files {
+                    let d = data(f.tag)
+                    let remote = "\(id)/\(variant.rawValue)/\(f.logical)"
+                    transport.register(Self.remote(remote), d)
+                    var c = comps[f.component] ?? ComponentManifest(precision: variant == .native ? .fp16 : (Precision(rawValue: variant.rawValue) ?? .q8), files: [])
+                    c.files.append(FileEntry(path: f.logical, remote: remote, bytes: Int64(d.count), sha256: CanonicalJSON.sha256Hex(d)))
+                    comps[f.component] = c
+                    total += Int64(d.count)
+                }
+                let manifest = ModelManifest(
+                    modelId: id, displayName: name, variant: variant, release: 2, origin: .published,
+                    engine: Engine(family: "fake", formatVersion: 1, predicateVersion: 1),
+                    quantization: variant == .native ? nil : Quantization(recipe: "r", bits: Int(variant.rawValue.dropFirst()) ?? 8, groupSize: 64, componentPrecision: [:]),
+                    provenance: Provenance(sourceRepo: "org/upstream", sourceRevision: revision, createdAt: "2026-12-01T00:00:00Z"),
+                    license: License(id: "apache-2.0", name: "Apache License 2.0", acceptance: .none, contentFilter: .none),
+                    source: SourcePin(repo: repo, revision: revision), requires: Requires(storeClient: 1),
+                    components: comps, files: [:], totalBytes: total)
+                try manifest.validate()
+                let bytes = try manifest.canonicalData
+                let path = "\(id)/\(variant.rawValue)/quantum-model.json"
+                transport.register(Self.remote(path), bytes)
+                refs[variant.rawValue] = CatalogueVariant(
+                    manifest: ManifestReference(repo: repo, revision: revision, path: path, sha256: CanonicalJSON.sha256Hex(bytes), bytes: Int64(bytes.count)),
+                    totalBytes: total)
+            }
+            entries.append(CatalogueEntry(modelId: id, displayName: name, origin: .published,
+                                          license: CatalogueLicense(id: "apache-2.0", acceptance: .none), release: 2, variants: refs))
+        }
+        try entry(StoreModels.honeGeneral, "Real-ESRGAN general x4v3", [(.native, [("model/model.safetensors", "model", "hone-general")])])
+        try entry(StoreModels.honeDenoise, "Real-ESRGAN general wdn x4v3", [(.native, [("model/model.safetensors", "model", "hone-wdn")])])
+        for m in SeedModel.allCases {
+            try entry(StoreModels.seedvr2(m), "SeedVR2 \(m.label)", SeedPrecision.allCases.map { p in
+                (p.variant, [(StoreModels.ditPath, "dit", "dit-\(m.rawValue)-\(p.rawValue)"), (StoreModels.vaePath, "vae", "vae-shared")])
+            })
+        }
+        let catalogue = Catalogue(sequence: sequence, generatedAt: "2026-12-06T00:00:00Z", models: entries)
+        try catalogue.validate()
+        let url = try HuggingFaceURL.resolveDataset(repo: "quantum-suite/quantum-catalog", revision: "main", path: "catalog.json").absoluteString
+        transport.register(url, try catalogue.canonicalData)
+        let store = ModelStore(layout: StoreLayout(root: root), bundleId: "test.qvu.\(UUID().uuidString)")
+        let source = ModelSource(store: store, transport: transport)
+        return TestStoreEnv(root: root, store: store, transport: transport, source: source, catalogueURL: url)
+    }
+
+    func cleanUp() { try? FileManager.default.removeItem(at: root) }
+
+    /// Installs through the real path (catalogue refresh, `ModelSource.install`).
+    func install(_ targets: [InstallTarget]) async throws {
+        try await source.refreshCatalogue()
+        for t in targets { try await source.install(t) }
+    }
 }
 
-/// A queue that can start a SeedVR2 step: 7B sharp q8 weights under `paths.home` and an executable standing in for the engine.
-func installFakeSeedVR2(into paths: inout Paths) throws {
-    try makeWeights(models: paths.models, model: .b7sharp, precisions: [.q8])
+/// What the store would report for `model` at `precisions` (no store involved: for the pure-logic tests).
+func installedModels(_ model: SeedModel, _ precisions: [SeedPrecision]) -> InstalledModels {
+    InstalledModels(installed: Set(precisions.map { ModelKey(StoreModels.seedvr2(model), $0.variant) }))
+}
+
+/// A queue on a fresh in-memory store with Hone (default) and the given SeedVR2 models installed through `ModelSource.install`.
+@MainActor
+func testQueue(paths: Paths, hone: Bool = true, seedvr2: [(SeedModel, [SeedPrecision])] = []) async throws -> (QueueController, TestStoreEnv) {
+    let env = try await TestStoreEnv.make(root: paths.home.appendingPathComponent("store", isDirectory: true))
+    var targets: [InstallTarget] = hone ? [.hone] : []
+    for (m, ps) in seedvr2 { for p in ps { targets.append(.seedvr2(m, p)) } }
+    try await env.install(targets)
+    return (QueueController(paths: paths, models: env.source), env)
+}
+
+/// A queue whose SeedVR2 step can start: an executable standing in for the engine (the weights come from `testQueue(seedvr2:)`).
+func installFakeSeedVR2(into paths: inout Paths) {
     paths.mlxEngine = URL(fileURLWithPath: "/usr/bin/true")
 }
 

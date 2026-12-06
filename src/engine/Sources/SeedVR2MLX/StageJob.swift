@@ -2,7 +2,8 @@ import Foundation
 
 /// `stage_job.json` as written by the app (the stage job contract shared by every stage):
 /// `{"stage":"seedvr2","input":path,"output":path,"params":{...},"range":{"start":n,"count":n}}`.
-/// Weights in `params`: `precision` ("q8" | "q6", informational: the bits come from the DiT file), `dit`, `vae`, `text_pos` (file paths).
+/// Weights in `params`: `precision` ("q8" | "q6" | "q4"), `bits` (4 | 6 | 8) and `group_size` (the DiT's quantisation, from the model's
+/// manifest), `dit`, `vae`, `text_pos` (file paths).
 public struct StageJob: Equatable, Sendable {
     public var stage: String
     public var input: String
@@ -14,6 +15,9 @@ public struct StageJob: Equatable, Sendable {
     public var seed: Int
     public var batch: String
     public var precision: String
+    /// DiT quantisation: bits per weight and affine group size (both from the job; the engine reads no manifest).
+    public var bits: Int?
+    public var groupSize: Int?
     public var ditPath: String?
     public var vaePath: String?
     public var textPosPath: String?
@@ -34,7 +38,8 @@ public struct StageJob: Equatable, Sendable {
         if let s = p["output"] as? String { spec = s } else if let n = p["output"] as? NSNumber { spec = n.stringValue } else { spec = "x4" }
         return StageJob(stage: stage, input: input, output: output, model: (p["model"] as? String) ?? "7b_sharp", outputSpec: spec,
                         softness: num(p["softness"]) ?? 0, colour: (p["color"] as? String) ?? "lab", seed: Int(num(p["seed"]) ?? 42),
-                        batch: batch, precision: (p["precision"] as? String) ?? "q8",
+                        batch: batch, precision: (p["precision"] as? String) ?? "q8", bits: num(p["bits"]).map { Int($0) },
+                        groupSize: num(p["group_size"]).map { Int($0) },
                         ditPath: p["dit"] as? String, vaePath: p["vae"] as? String, textPosPath: p["text_pos"] as? String,
                         rangeStart: Int(num(range["start"]) ?? 0), rangeCount: Int(num(range["count"]) ?? 0))
     }
@@ -46,8 +51,8 @@ public struct StageJob: Equatable, Sendable {
 }
 
 /// The weight files of a SeedVR2 run, named explicitly by the app in the job's params (`dit`, `vae`, `text_pos`):
-/// the quantised DiT (`<models>/seedvr2-<model>/<q8|q6>/dit.safetensors`), the shared VAE (`<models>/seedvr2-vae/vae.safetensors`)
-/// and the positive text embedding (bundled with the app). DiT and VAE each sit next to a `qvu-model.json` manifest.
+/// the quantised DiT, the VAE and the positive text embedding (bundled with the app). DiT and VAE are plain safetensors files whose
+/// location the engine does not interpret (the app resolves them through the model store).
 public struct SeedWeights: Sendable, Equatable {
     public let dit: URL
     public let vae: URL
@@ -62,27 +67,17 @@ public struct SeedWeights: Sendable, Equatable {
         return SeedWeights(dit: URL(fileURLWithPath: d), vae: URL(fileURLWithPath: v), textPos: URL(fileURLWithPath: t))
     }
 
-    /// Bits of the quantised DiT as recorded in its manifest.
-    public func ditBits() -> Int? {
-        let m = dit.deletingLastPathComponent().appendingPathComponent(SeedVR2Converter.manifestFile)
-        guard let d = try? Data(contentsOf: m), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return nil }
-        return (o["bits"] as? NSNumber)?.intValue
+    /// The DiT quantisation the job names: bits in {4, 6, 8} and a positive group size.
+    public static func quantisation(job: StageJob) throws -> (bits: Int, groupSize: Int) {
+        guard let bits = job.bits, [4, 6, 8].contains(bits) else { throw EngineError("seedvr2 job: params \"bits\" (4, 6 or 8) is required") }
+        guard let gs = job.groupSize, gs > 0 else { throw EngineError("seedvr2 job: params \"group_size\" is required") }
+        return (bits, gs)
     }
 
-    /// The files exist and DiT / VAE have the byte size their manifest records (the full SHA-256 check is the app's job and is cached).
-    public func checkSizes() throws {
+    /// The weight files must exist. Their content is the app's concern: the store verified every blob's SHA-256 at install.
+    public func checkExist() throws {
         for f in [dit, vae, textPos] {
             guard FileManager.default.fileExists(atPath: f.path) else { throw EngineError("SeedVR2 weights missing: \(f.path)") }
-        }
-        for f in [dit, vae] {
-            let man = f.deletingLastPathComponent().appendingPathComponent(SeedVR2Converter.manifestFile)
-            guard let d = try? Data(contentsOf: man), let m = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
-                  let files = m["files"] as? [[String: Any]] else { throw EngineError("SeedVR2 weights: \(man.path) missing or unreadable") }
-            guard let e = files.first(where: { $0["path"] as? String == f.lastPathComponent }), let bytes = (e["bytes"] as? NSNumber)?.int64Value else {
-                throw EngineError("SeedVR2 weights: \(f.lastPathComponent) is not listed in \(man.path)")
-            }
-            let size = ((try? FileManager.default.attributesOfItem(atPath: f.path)[.size]) as? NSNumber)?.int64Value ?? -1
-            if size != bytes { throw EngineError("SeedVR2 weights: \(f.lastPathComponent) has \(size) bytes, the manifest says \(bytes); the file is damaged or incomplete") }
         }
     }
 }

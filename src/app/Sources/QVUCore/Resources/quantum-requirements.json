@@ -1,0 +1,10 @@
+{
+  "schema": "quantum-requirements/1",
+  "models": [
+    { "modelId": "realesr-general-x4v3", "minRelease": 2, "defaultVariant": "native", "optional": false },
+    { "modelId": "realesr-general-wdn-x4v3", "minRelease": 2, "defaultVariant": "native", "optional": false },
+    { "modelId": "seedvr2-3b", "minRelease": 2, "defaultVariant": "q8", "optional": true },
+    { "modelId": "seedvr2-7b", "minRelease": 2, "defaultVariant": "q8", "optional": true },
+    { "modelId": "seedvr2-7b-sharp", "minRelease": 2, "defaultVariant": "q8", "optional": true }
+  ]
+}

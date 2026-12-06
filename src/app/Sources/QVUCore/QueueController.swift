@@ -49,13 +49,13 @@ public final class QueueController {
         do { _ = try resolveRuntime(of: stage); return nil } catch { return error.localizedDescription }
     }
     private func resolveRuntime(of stage: Stage) throws -> EffectiveRuntime {
-        try RuntimeSelection.resolve(stage.seedvr2, models: paths.models, engineAvailable: paths.mlxEngineAvailable)
+        try RuntimeSelection.resolve(stage.seedvr2, models: models.installed, engineAvailable: paths.mlxEngineAvailable)
     }
     /// Called when the queue is about to use the GPU (start, and before each SeedVR2 step): the app stops the warm preview server here.
     @ObservationIgnored public var willUseGPU: (() -> Void)?
-    @ObservationIgnored public private(set) lazy var weightVerifier = WeightVerifier(cacheFile: paths.weightsVerifiedFile)
-    /// Model installs (the install sheet, `qvu-cli install`, and Hone's automatic first install).
-    @ObservationIgnored public lazy var installer = ModelInstaller(paths: paths, verifier: weightVerifier)
+    /// The shared model store: installed state, installs (the install sheet, `qvu-cli install`, Hone's automatic first install),
+    /// and the resolved files + leases of every step.
+    @ObservationIgnored public let models: ModelSource
     /// settings.json (default output folder).
     public var settings: AppSettings { didSet { try? settings.save(to: paths.settingsFile) } }
     public var lastMessage: String?
@@ -73,8 +73,9 @@ public final class QueueController {
     @ObservationIgnored public var jetsamLookup: @Sendable (Int32, Date) -> Bool = { SystemInfo.jetsamLogMentions(pid: $0, since: $1) }
     @ObservationIgnored private var peakSeenGB = 0.0
 
-    public init(paths: Paths = .standard()) {
+    public init(paths: Paths = .standard(), models: ModelSource = .standard()) {
         self.paths = paths
+        self.models = models
         self.store = JobStore(root: paths.jobsDir)
         if let d = try? Data(contentsOf: paths.timingsFile), let h = try? JSONDecoder().decode(TimingHistory.self, from: d) { history = h }
         memoryModels = Calibration.load(from: paths.calibrationFile)
@@ -415,7 +416,20 @@ public final class QueueController {
         return (job.shotPath, Size(job.info.width, job.info.height))
     }
 
+    /// Runs one engine step. The models the step reads are resolved under store leases that hold until the step ends, whether it
+    /// finishes, fails or is cancelled.
     private func runStep(job: Job, step: JobStep, number: Int, count: Int) async throws {
+        var lease: JobLease?
+        do {
+            try await runStep(job: job, step: step, number: number, count: count, lease: &lease)
+        } catch {
+            await lease?.release()
+            throw error
+        }
+        await lease?.release()
+    }
+
+    private func runStep(job: Job, step: JobStep, number: Int, count: Int, lease: inout JobLease?) async throws {
         let engine = try StepRouting.engine(paths: paths)          // every step runs in the engine; none without it
         let dir = store.dir(job.id)
         let input = stepInput(job: job, step: step)
@@ -425,6 +439,13 @@ public final class QueueController {
         var seedUsed: Int?
         var needGB = 0.0
         var effective: EffectiveRuntime?
+        await models.reload()
+        // Hone's weights (5 MB) are installed the first time a Hone step needs them.
+        if case .stage(_, let st) = step, st.kind == .hone, !models.installed.honeInstalled {
+            progress = RunProgress(jobID: job.id, stepID: step.id, stepNumber: number, stepCount: count, kind: .hone, phase: "start", done: 0, total: 1,
+                                   fraction: 0, stepStarted: Date(), waitingForMemory: false)
+            try await installHone(jobID: job.id, stepID: step.id)
+        }
         switch step {
         case .stage(let n, let st):
             kind = st.kind
@@ -436,11 +457,18 @@ public final class QueueController {
                 let eff: EffectiveRuntime
                 do { eff = try resolveRuntime(of: st) } catch { throw StepFailure(message: error.localizedDescription) }
                 effective = eff
-                spec["params"] = Self.seedParams(st, seed: seedUsed, batchOverride: job.isPreview ? 1 : nil, effective: eff, paths: paths)
+                let held = try await acquire([.seedvr2(st.seedvr2.model, eff.precision)])
+                lease = held
+                let files = try held.seedvr2(st.seedvr2.model, eff.precision)
+                spec["params"] = Self.seedParams(st, seed: seedUsed, batchOverride: job.isPreview ? 1 : nil, effective: eff, dit: files.dit, vae: files.vae,
+                                                 textPos: paths.textPos, bits: files.bits, groupSize: files.groupSize)
                 let peak = Estimate.seedvr2PeakGB(st, input: input.size, frames: job.frameCount, model: memoryModels.model(for: eff), batchOverride: job.isPreview ? 1 : nil)
                 needGB = min(peak + memoryHeadroomGB, physicalMemoryGB * 0.9)
             } else {
-                spec["params"] = Self.honeParams(st, paths: paths)
+                let held = try await acquire([.hone])
+                lease = held
+                let files = try held.hone()
+                spec["params"] = Self.honeParams(st, weights: files.weights, weightsWdn: files.wdn)
             }
             // The frame range applies where the source file is read: the first step only.
             if number == 1, let r = job.sourceRange { spec["range"] = ["start": r.start, "count": r.count] }
@@ -479,12 +507,7 @@ public final class QueueController {
         progress = RunProgress(jobID: job.id, stepID: step.id, stepNumber: number, stepCount: count, kind: kind, phase: "start", done: 0, total: 1,
                                fraction: 0, stepStarted: started, waitingForMemory: false, neededMemoryGB: needGB)
 
-        if kind == .hone, !paths.models.honeInstalled {
-            // Hone's weights (5 MB) are installed the first time a Hone step needs them.
-            try await installHone(jobID: job.id, stepID: step.id)
-        }
         if kind == .seedvr2 {
-            if let eff = effective, case .stage(_, let st) = step { try await verifyWeights(model: st.seedvr2.model, precision: eff.precision) }
             willUseGPU?()
             try await waitForMemory(needGB: needGB)
         }
@@ -573,46 +596,36 @@ public final class QueueController {
         if case .memory(let g) = ev { peakSeenGB = max(peakSeenGB, g) }
     }
 
-    /// Engine params of a SeedVR2 step: the stage's own plus the weight files (installed DiT at the effective precision, shared VAE,
-    /// bundled text embedding).
-    nonisolated static func seedParams(_ st: Stage, seed: Int?, batchOverride: Int?, effective: EffectiveRuntime, paths: Paths) -> [String: Any] {
+    /// Engine params of a SeedVR2 step: the stage's own plus the resolved weight files (DiT and VAE from the store, the bundled
+    /// text embedding) and the DiT quantisation (`bits`, `group_size`) the engine decodes the DiT with.
+    nonisolated static func seedParams(_ st: Stage, seed: Int?, batchOverride: Int?, effective: EffectiveRuntime, dit: URL, vae: URL, textPos: URL,
+                                       bits: Int, groupSize: Int) -> [String: Any] {
         var p = st.engineParams(seed: seed, batchOverride: batchOverride)
         p["precision"] = effective.precision.rawValue
-        p["dit"] = paths.models.dit(st.seedvr2.model, effective.precision).path
-        p["vae"] = paths.models.vae.path
-        p["text_pos"] = paths.textPos.path
+        p["bits"] = bits
+        p["group_size"] = groupSize
+        p["dit"] = dit.path
+        p["vae"] = vae.path
+        p["text_pos"] = textPos.path
         return p
     }
 
-    /// Engine params of a Hone step: the stage's own plus the installed weights folder.
-    nonisolated static func honeParams(_ st: Stage, paths: Paths) -> [String: Any] {
+    /// Engine params of a Hone step: the stage's own plus the two resolved weight files (`weights` = x4v3, `weights_wdn` = the
+    /// denoise twin the DNI blend reads).
+    nonisolated static func honeParams(_ st: Stage, weights: URL, weightsWdn: URL) -> [String: Any] {
         var p = st.engineParams()
-        if st.kind == .hone { p["weights"] = paths.models.honeFolder.path }
+        if st.kind == .hone { p["weights"] = weights.path; p["weights_wdn"] = weightsWdn.path }
         return p
     }
 
-    /// SHA-256 of the weight files against their folders' manifests, once per new file (cached). A mismatch fails the step.
-    private func verifyWeights(model: SeedModel, precision: SeedPrecision) async throws {
-        let checks = [(paths.models.ditFolder(model, precision), [InstalledModels.ditName]), (paths.models.vaeFolder, [InstalledModels.vaeName])]
-        let verifier = weightVerifier
-        let jobID = progress?.jobID, stepID = progress?.stepID
-        let result: Result<Void, Error> = await Task.detached {
-            do {
-                for (i, c) in checks.enumerated() {
-                    try verifier.verify(folder: c.0, files: c.1) { f in
-                        if let j = jobID, let s = stepID { Task { @MainActor in self.weightsProgress((Double(i) + f) / Double(checks.count), jobID: j, stepID: s) } }
-                    }
-                }
-                return .success(())
-            } catch { return .failure(error) }
-        }.value
-        if case .failure(let e) = result { throw StepFailure(message: e.localizedDescription) }
+    private func acquire(_ needs: [ModelNeed]) async throws -> JobLease {
+        do { return try await models.acquire(needs) } catch { throw StepFailure(message: error.localizedDescription) }
     }
 
     /// First Hone step on this Mac: download and verify the Hone weights (progress shows as phase "install").
     private func installHone(jobID: String, stepID: String) async throws {
         do {
-            try await installer.ensureHone { p in
+            try await models.ensureHone { p in
                 Task { @MainActor in
                     guard var r = self.progress, r.jobID == jobID, r.stepID == stepID else { return }
                     r.phase = "install"; r.done = Int(p.overallFraction * 100); r.total = 100; r.fraction = 0
@@ -620,12 +633,6 @@ public final class QueueController {
                 }
             }
         } catch { throw StepFailure(message: "Hone weights could not be installed: \(error.localizedDescription)") }
-    }
-
-    private func weightsProgress(_ f: Double, jobID: String, stepID: String) {
-        guard var p = progress, p.jobID == jobID, p.stepID == stepID, p.phase == "verify" || p.phase == "start" else { return }
-        p.phase = "verify"; p.done = Int(f * 100); p.total = 100; p.fraction = 0
-        progress = p
     }
 
     private func waitForMemory(needGB: Double) async throws {

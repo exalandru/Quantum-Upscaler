@@ -60,8 +60,9 @@ public final class SeedVR2Engine {
         let started = Date()
         var sum = Summary()
         let files = try SeedWeights.resolve(job: job)
-        try files.checkSizes()
-        let precision = files.ditBits().map { "q\($0)" } ?? job.precision
+        try files.checkExist()
+        let (bits, groupSize) = try SeedWeights.quantisation(job: job)
+        let precision = "q\(bits)"
         // The file identities (inode, size, modification time) are in the key: a model removed and installed again at the
         // same path must not run on the weights still in memory.
         func identity(_ u: URL) -> String {
@@ -164,8 +165,10 @@ public final class SeedVR2Engine {
         do {   // scope: the local `dit` / `txt` references must end before the weights are released
             t = Date()
             if self.dit == nil {
-                self.dit = try SeedVR2DiT.load(from: files.dit, config: DiTConfig.forModel(job.model), dtype: .bfloat16)
-                let arrays = try loadArrays(url: files.textPos)
+                let loaded = try SeedVR2DiT.load(from: files.dit, config: DiTConfig.forModel(job.model), dtype: .bfloat16)
+                try loaded.checkQuantisation(bits: bits, groupSize: groupSize)
+                self.dit = loaded
+                let arrays = try loadSafetensors(files.textPos)
                 guard var e = arrays["emb"] else { throw EngineError("text_pos.safetensors has no \"emb\" tensor") }
                 if e.ndim == 3 { e = e[0] }
                 self.txt = e

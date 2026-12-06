@@ -31,8 +31,7 @@ final class StepRoutingTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root) }
         var paths = Paths.testing(home: root)
         paths.mlxEngine = root.appendingPathComponent("missing/qvu-engine")
-        let q = QueueController(paths: paths)
-        try? makeHone(models: paths.models)          // offline: Hone counts as installed
+        let (q, env) = try await testQueue(paths: paths); defer { env.cleanUp() }
         q.freeMemoryGB = { 999 }; q.jetsamLookup = { _, _ in false }
         let info = ShotInfo(width: 854, height: 480, fps: "24/1", frames: 21, duration: 1)
         try q.store.save(Job(id: "n1", shotPath: "/x.mov", info: info, pipeline: [hone(stabilise: false)], order: 1))
@@ -66,8 +65,7 @@ final class StepRoutingTests: XCTestCase {
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: engine.path)
         var paths = Paths.testing(home: root)
         paths.mlxEngine = engine
-        let q = QueueController(paths: paths)
-        try? makeHone(models: paths.models)          // offline: Hone counts as installed
+        let (q, env) = try await testQueue(paths: paths); defer { env.cleanUp() }
         q.freeMemoryGB = { 999 }; q.jetsamLookup = { _, _ in false }
         let info = ShotInfo(width: 854, height: 480, fps: "24/1", frames: 21, duration: 1)
         var j = Job(id: "r1", shotPath: root.appendingPathComponent("x.mov").path, info: info, pipeline: [hone(stabilise: false)], order: 1)
@@ -92,8 +90,7 @@ final class StepRoutingTests: XCTestCase {
         }
         var paths = Paths.testing(home: root)
         paths.mlxEngine = try fake("engine")
-        let q = QueueController(paths: paths)
-        try? makeHone(models: paths.models)          // offline: Hone counts as installed
+        let (q, env) = try await testQueue(paths: paths); defer { env.cleanUp() }
         q.freeMemoryGB = { 999 }; q.jetsamLookup = { _, _ in false }
         let info = ShotInfo(width: 854, height: 480, fps: "24/1", frames: 21, duration: 1)
         try q.store.save(Job(id: "r2", shotPath: "/x.mov", info: info, pipeline: [hone(stabilise: true)], order: 1))

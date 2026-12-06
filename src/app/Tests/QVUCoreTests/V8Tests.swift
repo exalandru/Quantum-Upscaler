@@ -57,11 +57,10 @@ final class V8Tests: XCTestCase {
         XCTAssertEqual(SidebarLayout.clamp(900, minimum: 300, total: 600, other: 320), 300)
     }
 
-    func testClearFinishedRemovesOnlyDoneJobsAndTheirFolders() throws {
+    func testClearFinishedRemovesOnlyDoneJobsAndTheirFolders() async throws {
         var paths = Paths.testing(home: FileManager.default.temporaryDirectory.appendingPathComponent("qvu-v8-\(UUID().uuidString)"))
         defer { try? FileManager.default.removeItem(at: paths.home) }
-        let q = QueueController(paths: paths)
-        try? makeHone(models: paths.models)          // offline: Hone counts as installed
+        let (q, env) = try await testQueue(paths: paths); defer { env.cleanUp() }
         let tab = DocTab.fresh(path: "/v/a.mov", info: info)
         let a = q.enqueue(tab.snapshot()), b = q.enqueue(tab.snapshot()), c = q.enqueue(tab.snapshot())
         q.mutate(a.id) { $0.state = .done }

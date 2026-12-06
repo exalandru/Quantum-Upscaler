@@ -37,6 +37,8 @@ final class AppModel: JobNotifier {
 
     // status bar
     var modelStatus: [SystemInfo.ModelStatus] = []
+    /// What the store holds for QVU (views read this, not the store).
+    var installedModels = InstalledModels()
     var scratchFreeGB = 0.0
 
     // viewer
@@ -93,13 +95,14 @@ final class AppModel: JobNotifier {
         tabs.load()
         tabs.onChange = { [weak self] t in MainActor.assumeIsolated { self?.tabChanged(t) } }
 
-        let renderer = PreviewRenderer(paths: paths, server: server, installer: queue.installer)
+        let renderer = PreviewRenderer(paths: paths, server: server, models: queue.models)
         lane.use(renderer)
         lane.gpuBusy = { [weak queue] in MainActor.assumeIsolated { queue?.running ?? false } }
         lane.onResult = { [weak self] r in MainActor.assumeIsolated { self?.previewArrived(r) } }
 
         player.onFrame = { [weak self] f in self?.playerTick(f) }
         refreshStatus()
+        refreshCatalogue()
         shownTabID = tabs.activeID
         if let t = tabs.active { frame = t.frame }
         resetTracks()
@@ -132,8 +135,28 @@ final class AppModel: JobNotifier {
 
     // MARK: lifecycle / status
     func refreshStatus() {
-        modelStatus = SystemInfo.modelStatus(paths: queue.paths)
+        applyModels(queue.models.installed)
         scratchFreeGB = SystemInfo.freeDiskGB(at: queue.paths.home)
+        // The store may have changed under us (the Portal, another app): re-read it.
+        Task { [weak self] in
+            guard let self else { return }
+            let m = await self.queue.models.reload()
+            self.applyModels(m)
+        }
+    }
+    private func applyModels(_ m: InstalledModels) {
+        if m != installedModels { installedModels = m }
+        let st = SystemInfo.modelStatus(models: m)
+        if st != modelStatus { modelStatus = st }
+    }
+
+    /// Catalogue refresh at launch (offline is fine: the cached catalogue and the installed models keep working).
+    func refreshCatalogue() {
+        Task { [weak self] in
+            guard let self else { return }
+            _ = try? await self.queue.models.refreshCatalogue()
+            self.applyModels(await self.queue.models.reload())
+        }
     }
 
     nonisolated func notify(title: String, body: String) {
@@ -235,10 +258,10 @@ final class AppModel: JobNotifier {
         guard installTask == nil else { return }
         installError = nil
         installProgress = InstallProgress(target: target, phase: .checkingDisk)
-        let installer = queue.installer
+        let models = queue.models
         installTask = Task { [weak self] in
             do {
-                try await installer.install(target) { p in Task { @MainActor in self?.installProgress = p } }
+                try await models.install(target) { p in Task { @MainActor in self?.installProgress = p } }
             } catch {
                 await MainActor.run { self?.installError = error.localizedDescription }
             }
@@ -249,7 +272,7 @@ final class AppModel: JobNotifier {
             }
         }
     }
-    func cancelInstall() { queue.installer.cancel() }
+    func cancelInstall() { queue.models.cancelInstall() }
 
     /// Why an installed model cannot be removed right now (a render or a preview may be reading its weights), else nil.
     var removeBlockedReason: String? {
@@ -263,20 +286,22 @@ final class AppModel: JobNotifier {
         installError = nil
         modelPendingRemove = target
     }
-    /// Deletes the model's files. The warm preview engine is stopped first, so the removed weights leave the memory too.
+    /// Removes QVU's requirement of the model; the store deletes the files nothing else needs. The warm preview engine is stopped
+    /// first, so the removed weights leave the memory too.
     func performRemove(_ target: InstallTarget) {
         modelPendingRemove = nil
         if let r = removeBlockedReason { installError = "Cannot remove \(target.title) now: \(r)."; return }
-        let models = queue.paths.models
-        let freed = models.bytesFreed(by: target)
         mlxServer.stop()
-        do {
-            try models.remove(target)
-            showToast(String(format: "Removed %@ · %.1f GB freed", target.title, Double(freed) / 1e9))
-        } catch {
-            installError = "Could not remove \(target.title): \(error.localizedDescription)"
+        let models = queue.models
+        Task { [weak self] in
+            do {
+                let freed = try await models.remove(target)
+                self?.showToast(String(format: "Removed %@ · %.1f GB freed", target.title, Double(freed) / 1e9))
+            } catch {
+                self?.installError = "Could not remove \(target.title): \(error.localizedDescription)"
+            }
+            self?.refreshStatus()
         }
-        refreshStatus()
     }
 
     /// Settings: the default folder of finished renders (a job's own folder wins).

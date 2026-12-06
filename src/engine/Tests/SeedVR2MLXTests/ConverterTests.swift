@@ -54,7 +54,6 @@ final class ConverterTests: XCTestCase {
             XCTAssertEqual(m["model"] as? String, "3b"); XCTAssertEqual((m["source"] as? [String: Any])?["sha256"] as? String, "abc")
             let files = try XCTUnwrap(m["files"] as? [[String: Any]])
             XCTAssertEqual(files.first?["sha256"] as? String, ra.sha256); XCTAssertEqual((files.first?["bytes"] as? NSNumber)?.int64Value, ra.bytes)
-            XCTAssertEqual(SeedWeights(dit: a.appendingPathComponent("dit.safetensors"), vae: src, textPos: src).ditBits(), bits)
         }
     }
 
@@ -67,7 +66,7 @@ final class ConverterTests: XCTestCase {
         XCTAssertThrowsError(try SeedVR2Converter.convertDiT(sourceURL: src, model: "3b", bits: 6, out: out, source: source)) {
             XCTAssertTrue("\($0)".contains("key table"), "\($0)")          // the real 3B table has 635 keys
         }
-        XCTAssertThrowsError(try SeedVR2Converter.convertDiT(sourceURL: src, model: "3b", bits: 4, out: out, source: source, expectedKeys: Set(keys)))
+        XCTAssertThrowsError(try SeedVR2Converter.convertDiT(sourceURL: src, model: "3b", bits: 5, out: out, source: source, expectedKeys: Set(keys)))
         XCTAssertThrowsError(try SeedVR2Converter.convertDiT(sourceURL: src, model: "13b", bits: 8, out: out, source: source, expectedKeys: Set(keys)))
         XCTAssertFalse(FileManager.default.fileExists(atPath: out.path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: out.path + ".partial"))

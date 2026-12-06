@@ -125,13 +125,12 @@ public final class PreviewRenderer: @unchecked Sendable {
     public var seedGenerator: @Sendable () -> Int = { Int.random(in: 1...999_999) }
     /// Persistent MLX engine: SeedVR2 previews on MLX run here, so the weights stay loaded between previews.
     public let server: MLXServer?
-    private let verifier: WeightVerifier
-    /// Installs Hone the first time a preview needs it (the app passes the queue's installer: one install at a time).
-    public let installer: ModelInstaller?
+    /// The model store (the app passes the queue's: one install at a time). Previews resolve their weights through it, under a
+    /// lease held for the render, and install Hone the first time a preview needs it.
+    public let models: ModelSource
 
-    public init(paths: Paths, server: MLXServer? = nil, verifier: WeightVerifier? = nil, installer: ModelInstaller? = nil) {
-        self.paths = paths; self.server = server; self.installer = installer
-        self.verifier = verifier ?? WeightVerifier(cacheFile: paths.weightsVerifiedFile)
+    public init(paths: Paths, server: MLXServer? = nil, models: ModelSource) {
+        self.paths = paths; self.server = server; self.models = models
     }
 
     public func cancel() {
@@ -146,6 +145,19 @@ public final class PreviewRenderer: @unchecked Sendable {
 
     public func render(_ req: PreviewRequest) async throws -> PreviewResult {
         resetCancel()
+        var lease: JobLease?
+        do {
+            let r = try await render(req, lease: &lease)
+            await lease?.release()
+            return r
+        } catch {
+            await lease?.release()
+            throw error
+        }
+    }
+
+    private func render(_ req: PreviewRequest, lease: inout JobLease?) async throws -> PreviewResult {
+        await models.reload()
         let tab = req.tab
         let dir = paths.previewsDir.appendingPathComponent(tab.id.uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -171,24 +183,29 @@ public final class PreviewRenderer: @unchecked Sendable {
                 spec["stage"] = st.kind.rawValue
                 if st.kind == .seedvr2 {
                     let eff: EffectiveRuntime
-                    do { eff = try RuntimeSelection.resolve(st.seedvr2, models: paths.models, engineAvailable: paths.mlxEngineAvailable) }
+                    do { eff = try RuntimeSelection.resolve(st.seedvr2, models: models.installed, engineAvailable: paths.mlxEngineAvailable) }
                     catch { throw StepFailure(message: error.localizedDescription) }
-                    spec["params"] = QueueController.seedParams(st, seed: st.seedvr2.seedAuto ? seedGenerator() : st.seedvr2.seed, batchOverride: 1,
-                                                                effective: eff, paths: paths)
-                    let models = paths.models, v = verifier, m = st.seedvr2.model, prec = eff.precision
+                    let files: (dit: URL, vae: URL, bits: Int, groupSize: Int)
                     do {
-                        try await Task.detached {
-                            try v.verify(folder: models.ditFolder(m, prec), files: [InstalledModels.ditName])
-                            try v.verify(folder: models.vaeFolder, files: [InstalledModels.vaeName])
-                        }.value
+                        let held = try await models.acquire([.seedvr2(st.seedvr2.model, eff.precision)])
+                        await lease?.release(); lease = held
+                        files = try held.seedvr2(st.seedvr2.model, eff.precision)
                     } catch { throw StepFailure(message: error.localizedDescription) }
+                    spec["params"] = QueueController.seedParams(st, seed: st.seedvr2.seedAuto ? seedGenerator() : st.seedvr2.seed, batchOverride: 1,
+                                                                effective: eff, dit: files.dit, vae: files.vae, textPos: paths.textPos,
+                                                                bits: files.bits, groupSize: files.groupSize)
                     useServer = server != nil
                 } else {
-                    if !paths.models.honeInstalled {
-                        guard let installer else { throw StepFailure(message: "Hone 1.0 is not installed (Settings → Models installs it, 5 MB)") }
-                        do { try await installer.ensureHone() } catch { throw StepFailure(message: "Hone weights could not be installed: \(error.localizedDescription)") }
+                    if !models.installed.honeInstalled {
+                        do { try await models.ensureHone() } catch { throw StepFailure(message: "Hone weights could not be installed: \(error.localizedDescription)") }
                     }
-                    spec["params"] = QueueController.honeParams(st, paths: paths)
+                    let files: (weights: URL, wdn: URL)
+                    do {
+                        let held = try await models.acquire([.hone])
+                        await lease?.release(); lease = held
+                        files = try held.hone()
+                    } catch { throw StepFailure(message: error.localizedDescription) }
+                    spec["params"] = QueueController.honeParams(st, weights: files.weights, weightsWdn: files.wdn)
                 }
             case .final:
                 out = outPNG.path

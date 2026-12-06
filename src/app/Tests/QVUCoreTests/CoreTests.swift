@@ -317,8 +317,7 @@ final class QueueTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root) }
         var paths = Paths.testing(home: root)
         paths.mlxEngine = URL(fileURLWithPath: "/usr/bin/false")
-        let q = QueueController(paths: paths)
-        try? makeHone(models: paths.models)          // offline: Hone counts as installed
+        let (q, env) = try await testQueue(paths: paths); defer { env.cleanUp() }
         q.freeMemoryGB = { 999 }
         let info = ShotInfo(width: 854, height: 480, fps: "24/1", frames: 21, duration: 1)
         for n in 1...2 {
@@ -333,12 +332,11 @@ final class QueueTests: XCTestCase {
         XCTAssertNotNil(q.jobs[1].error)
     }
 
-    func testMoveJobReorders() throws {
+    func testMoveJobReorders() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("qvu-q-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         var paths = Paths.testing(home: root)
-        let q = QueueController(paths: paths)
-        try? makeHone(models: paths.models)          // offline: Hone counts as installed
+        let (q, env) = try await testQueue(paths: paths); defer { env.cleanUp() }
         let info = ShotInfo(width: 10, height: 10, fps: "24/1", frames: 5, duration: 1)
         var ids: [String] = []
         for n in 1...3 { let j = Job(id: "j\(n)", shotPath: "/\(n).mov", info: info, pipeline: [], order: n); try q.store.save(j); ids.append(j.id) }
@@ -352,9 +350,8 @@ final class QueueTests: XCTestCase {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("qvu-q-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         var paths = Paths.testing(home: root)
-        try installFakeSeedVR2(into: &paths)
-        let q = QueueController(paths: paths)
-        try? makeHone(models: paths.models)          // offline: Hone counts as installed
+        installFakeSeedVR2(into: &paths)
+        let (q, env) = try await testQueue(paths: paths, seedvr2: [(.b7sharp, [.q8])]); defer { env.cleanUp() }
         q.freeMemoryGB = { 10 }                       // below the gate (estimated peak + 8 GB): a SeedVR2 step must wait, not start
         let info = ShotInfo(width: 854, height: 480, fps: "24/1", frames: 21, duration: 1)
         try q.store.save(Job(id: "m1", shotPath: "/x.mov", info: info, pipeline: [.seedvr2()], order: 1))
@@ -393,12 +390,11 @@ final class RangeTests: XCTestCase {
         let j = Job(shotPath: "/a.mov", info: info, pipeline: [])
         XCTAssertTrue(j.isFullShot); XCTAssertEqual(j.frameCount, 145); XCTAssertEqual(j.audioRange, FrameRange(start: 0, count: 145))
     }
-    func testPersistenceAndSpecThroughQueue() throws {
+    func testPersistenceAndSpecThroughQueue() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("qvu-r-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         var paths = Paths.testing(home: root)
-        let q = QueueController(paths: paths)
-        try? makeHone(models: paths.models)          // offline: Hone counts as installed
+        let (q, env) = try await testQueue(paths: paths); defer { env.cleanUp() }
         let info = ShotInfo(width: 854, height: 480, fps: "24/1", frames: total, duration: 6, hasAudio: true)
         try q.store.save(Job(id: "r1", shotPath: "/x.mov", info: info, pipeline: [.hone()], order: 1))
         q.loadFromDisk()
@@ -492,12 +488,11 @@ final class SeedTests: XCTestCase {
         let p = try JSONDecoder().decode(SeedVR2Params.self, from: old)
         XCTAssertTrue(p.seedAuto); XCTAssertEqual(p.batch, .auto)
     }
-    func testAutoSeedUsedIsStoredAndReusable() throws {
+    func testAutoSeedUsedIsStoredAndReusable() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("qvu-s-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         var paths = Paths.testing(home: root)
-        let q = QueueController(paths: paths)
-        try? makeHone(models: paths.models)          // offline: Hone counts as installed
+        let (q, env) = try await testQueue(paths: paths); defer { env.cleanUp() }
         let info = ShotInfo(width: 854, height: 480, fps: "24/1", frames: 21, duration: 1)
         var j = Job(id: "s1", shotPath: "/x.mov", info: info, pipeline: [.seedvr2()], order: 1)
         j.state = .done
@@ -561,9 +556,8 @@ final class BatchAndMemoryTests: XCTestCase {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("qvu-g-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         var paths = Paths.testing(home: root)
-        try installFakeSeedVR2(into: &paths)
-        let q = QueueController(paths: paths)
-        try? makeHone(models: paths.models)          // offline: Hone counts as installed
+        installFakeSeedVR2(into: &paths)
+        let (q, env) = try await testQueue(paths: paths, seedvr2: [(.b7sharp, [.q8])]); defer { env.cleanUp() }
         q.physicalMemoryGB = 96
         q.freeMemoryGB = { 30 }                          // a 3842x2160 batch 33 MLX int8 run needs ~35 + 8 GB: free 30 is not enough
         let info = ShotInfo(width: 1921, height: 1080, fps: "24/1", frames: 145, duration: 6)
@@ -608,10 +602,9 @@ final class CancelVsKilledTests: XCTestCase {
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: u.path)
         return u
     }
-    func queue(_ root: URL, script: String) throws -> QueueController {
+    func queue(_ root: URL, script: String) async throws -> QueueController {
         var paths = Paths.testing(home: root); paths.mlxEngine = try fakeEngine(root, body: script)
-        let q = QueueController(paths: paths)
-        try? makeHone(models: paths.models)          // offline: Hone counts as installed
+        let (q, _) = try await testQueue(paths: paths)          // its store lives under `root`
         q.freeMemoryGB = { 999 }; q.jetsamLookup = { _, _ in false }
         let info = ShotInfo(width: 854, height: 480, fps: "24/1", frames: 21, duration: 1)
         try q.store.save(Job(id: "k1", shotPath: "/x.mov", info: info, pipeline: [.hone()], order: 1))
@@ -621,7 +614,7 @@ final class CancelVsKilledTests: XCTestCase {
     func testSignalNotSentByTheAppIsLabelledHonestly() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("qvu-k-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
-        let q = try queue(root, script: #"echo '{"event":"memory","peak_gb":12.5}'; kill -9 $$"#)
+        let q = try await queue(root, script: #"echo '{"event":"memory","peak_gb":12.5}'; kill -9 $$"#)
         q.start(); await q.waitUntilIdle()
         let j = q.job("k1")!
         XCTAssertEqual(j.state, .failed)
@@ -630,7 +623,7 @@ final class CancelVsKilledTests: XCTestCase {
     func testUserCancelIsCancelledNotFailed() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("qvu-k-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
-        let q = try queue(root, script: "sleep 30")
+        let q = try await queue(root, script: "sleep 30")
         q.start()
         try await Task.sleep(nanoseconds: 800_000_000)
         q.cancelCurrent(); await q.waitUntilIdle()

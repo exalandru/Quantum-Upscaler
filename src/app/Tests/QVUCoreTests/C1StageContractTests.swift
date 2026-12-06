@@ -109,8 +109,7 @@ final class C1StageContractTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root) }
         var paths = Paths.testing(home: root)
         paths.mlxEngine = URL(fileURLWithPath: "/usr/bin/true")
-        let q = QueueController(paths: paths)
-        try? makeHone(models: paths.models)
+        let (q, env) = try await testQueue(paths: paths); defer { env.cleanUp() }
         q.freeMemoryGB = { 999 }
         let info = ShotInfo(width: 854, height: 480, fps: "24/1", frames: 21, duration: 1)
         let j = Job(id: "c1", shotPath: "/nonexistent.mov", info: info, pipeline: [.hone(.init(scale: .x1)), Stage(kind: .kandinsky)], order: 1)

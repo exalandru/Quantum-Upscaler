@@ -2,7 +2,7 @@ import Foundation
 import QVUCore
 
 // Headless driver of the real queue (same QueueController the app uses). Used for end-to-end verification:
-//   qvu-cli run <preset name | key> <input.mov> [--frames N] [--start N] [--precision q8|q6] [--seed N] ...
+//   qvu-cli run <preset name | key> <input.mov> [--frames N] [--start N] [--precision q8|q6|q4] [--seed N] ...
 //   qvu-cli preview <preset> <input.mov> --frame N [--runs 2]   (the preview lane with its warm MLX server; prints cold/warm times)
 //   qvu-cli install <3b|7b|7b_sharp|hone> [--precision q8|q6]     (download the weights, verify; the install sheet's work)
 //   qvu-cli models                                                (installed models, the recommended precision for this Mac, folders)
@@ -11,7 +11,7 @@ import QVUCore
 func runCLI() async -> Int32 {
     var args = Array(CommandLine.arguments.dropFirst())
     if args.first == "install" { return await runInstall(Array(args.dropFirst())) }
-    if args.first == "models" { return runModels() }
+    if args.first == "models" { return await runModels() }
     guard args.count >= 3, args[0] == "run" || args[0] == "preview" else {
         print("usage: qvu-cli install <3b|7b|7b_sharp|hone> [--precision q8|q6] | qvu-cli models\n       qvu-cli run|preview <fast@1080|balanced@2160|detail@2160|detail-stable@2160|hone|preset name> <input> [--frames N] [--start N] [--rec709] [--out-folder DIR] [--hone-scale 1x|2x|4x|WxH] [--out-size last|WxH] [--colour rec709|flat|log] [--precision q8|q6] [--seed N] [--softness X] [--model 3b|7b|7b_sharp] [--seedvr2-output x1..x6] [--batch auto|whole|N] [--stabilise on|off] [--stab-strength 0..1] [--stab-radius 1..6] [--stab-band fine|medium] [--hone-stabilise on|off] [--file-name TEMPLATE] [--frame N --runs N]")
         return 2
@@ -117,7 +117,7 @@ func runPreview(_ q: QueueController, preset: Preset, input: String, frame: Int,
         tab.pipeline = Presets.instantiate(preset)
         var cfg = MLXServer.Config(executable: q.paths.mlxEngine, logURL: q.paths.previewsDir.appendingPathComponent("mlx-server.log"))
         let server = MLXServer(config: cfg)
-        let renderer = PreviewRenderer(paths: q.paths, server: server, installer: q.installer)
+        let renderer = PreviewRenderer(paths: q.paths, server: server, models: q.models)
         for n in 1...max(1, runs) {
             tab.frame = frame + (n - 1) * 0       // same frame; the seed is Auto, so each run draws new noise
             let t0 = Date()
@@ -139,29 +139,31 @@ func runPreview(_ q: QueueController, preset: Preset, input: String, frame: Int,
 func runInstall(_ args: [String]) async -> Int32 {
     func opt(_ name: String) -> String? { args.firstIndex(of: name).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } }
     let q = QueueController()
-    let rec: (SeedModel) -> InstallRecommendation = { InstallRecommendation.evaluate(model: $0, ramGB: MemoryModel.physicalMemoryGB, memory: q.memoryModels) }
+    let have = await q.models.reload()
+    let rec: (SeedModel) -> InstallRecommendation = { InstallRecommendation.evaluate(model: $0, ramGB: MemoryModel.physicalMemoryGB, memory: q.memoryModels, sizes: have) }
     let target: InstallTarget
     switch args.first {
     case "hone": target = .hone
     case let m? where SeedModel(rawValue: m) != nil:
         let model = SeedModel(rawValue: m)!
-        guard let p = opt("--precision").map({ SeedPrecision(rawValue: $0) }) ?? rec(model).recommended else { print("--precision is q8 or q6"); return 2 }
+        guard let p = opt("--precision").map({ SeedPrecision(rawValue: $0) }) ?? rec(model).recommended else { print("--precision is q8, q6 or q4"); return 2 }
         target = .seedvr2(model, p)
     default:
         print("usage: qvu-cli install <3b|7b|7b_sharp|hone> [--precision q8|q6]"); return 2
     }
-    let check = InstallDiskCheck.evaluate(target, models: q.paths.models)
-    print("install \(target.title) from \(target.source.repo)@\(target.source.revision.prefix(12)) (\(target.licence.name), \(target.licence.holder))")
+    _ = try? await q.models.refreshCatalogue()
+    let check = InstallDiskCheck.evaluate(target, models: await q.models.reload(), root: q.models.storeRoot)
+    print("install \(target.title) through the model store at \(q.models.storeRoot.path) (app id \(ModelSource.appId))")
     print("disk: \(SystemInfo.formatBytes(check.downloadBytes)) to download, \(SystemInfo.formatBytes(check.resultBytes)) installed, \(SystemInfo.formatBytes(check.freeBytes)) free on \(check.volumeName)")
     let started = Date()
     let printer = ProgressPrinter()
     signal(SIGINT, SIG_IGN)
     let sigint = DispatchSource.makeSignalSource(signal: SIGINT, queue: .main)
-    sigint.setEventHandler { print("\ncancelling…"); q.installer.cancel() }
+    sigint.setEventHandler { print("\ncancelling…"); q.models.cancelInstall() }
     sigint.resume()
     do {
-        try await q.installer.install(target) { p in printer.show(p) }
-        print(String(format: "\ninstalled %@ in %.1f s -> %@", target.title, Date().timeIntervalSince(started), q.paths.modelsDir.path))
+        try await q.models.install(target) { p in printer.show(p) }
+        print(String(format: "\ninstalled %@ in %.1f s -> %@", target.title, Date().timeIntervalSince(started), q.models.storeRoot.path))
         printer.summary()
         return 0
     } catch {
@@ -209,23 +211,23 @@ final class ProgressPrinter: @unchecked Sendable {     // state behind `lock`
 
 /// `qvu-cli models`: what is installed, what this Mac should install, where the data lives.
 @MainActor
-func runModels() -> Int32 {
+func runModels() async -> Int32 {
     let q = QueueController()
-    let m = q.paths.models
+    let m = await q.models.reload()
     print("QVU home: \(q.paths.home.path)")
+    print("model store: \(q.models.storeRoot.path) (app id \(ModelSource.appId))")
     print("renders:  \(q.outputFolderURL.path) (default output folder)")
     print(String(format: "RAM: %.0f GB", MemoryModel.physicalMemoryGB))
     for model in SeedModel.allCases {
-        let r = InstallRecommendation.evaluate(model: model, ramGB: MemoryModel.physicalMemoryGB, memory: q.memoryModels)
+        let r = InstallRecommendation.evaluate(model: model, ramGB: MemoryModel.physicalMemoryGB, memory: q.memoryModels, sizes: m)
         let opts = r.options.map { o in
             String(format: "%@%@ (DiT phase %.1f GB, 480p x2 job %.1f GB, %.2f GB disk)%@", o.precision.label, m.ditInstalled(model, o.precision) ? " [installed]" : "",
                    o.ditPeakGB, o.jobPeakGB, Double(o.diskBytes) / 1e9, o.recommended ? " recommended" : "")
         }.joined(separator: "; ")
         print("SeedVR2 \(model.label): \(opts)")
     }
-    print("SeedVR2 VAE: \(m.vaeInstalled ? "installed" : "not installed")")
     print("Hone: \(m.honeInstalled ? "installed" : "not installed (installs with the first Hone step)")")
-    print(String(format: "models on disk: %.2f GB", Double(m.totalBytes) / 1e9))
+    print(String(format: "installed models (catalogue sizes): %.2f GB", Double(m.totalBytes) / 1e9))
     return 0
 }
 

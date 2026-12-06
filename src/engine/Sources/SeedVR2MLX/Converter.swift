@@ -3,7 +3,7 @@ import Foundation
 import MLX
 
 /// Conversion of an official SeedVR2 DiT checkpoint (re-saved as bf16 safetensors by tools/pth_to_safetensors.py) into the
-/// MLX file the engine loads: every block Linear weight (attn.proj_qkv, attn.proj_out, mlp.*) MLX-affine quantised to `bits` (8 or 6) with
+/// MLX file the engine loads: every block Linear weight (attn.proj_qkv, attn.proj_out, mlp.*) MLX-affine quantised to `bits` (8, 6 or 4) with
 /// group size 64 (packed U32 weight + BF16 scales + BF16 biases), every other tensor bf16 (the DiT runs in bf16: fp16
 /// overflows to NaN in this network). Run by `qvu-engine convert` from tools/publish-seedvr2-weights.sh, which builds the
 /// Hugging Face repositories the app installs from.
@@ -16,7 +16,7 @@ import MLX
 /// so the conversion needs about one tensor of RAM, not the checkpoint size.
 public enum SeedVR2Converter {
     public static let groupSize = 64
-    public static let allowedBits = [8, 6]
+    public static let allowedBits = [8, 6, 4]
     public static let ditFile = "dit.safetensors"
     public static let manifestFile = "qvu-model.json"
     public static let formatVersion = 1
@@ -47,11 +47,11 @@ public enum SeedVR2Converter {
     public static func convertDiT(sourceURL: URL, model: String, bits: Int, out: URL, source: Source,
                                   expectedKeys: Set<String>? = nil,
                                   progress: ((Int, Int) -> Void)? = nil, cancel: CancelToken? = nil) throws -> Result {
-        guard allowedBits.contains(bits) else { throw EngineError("convert: bits must be 8 or 6 (got \(bits))") }
+        guard allowedBits.contains(bits) else { throw EngineError("convert: bits must be 8, 6 or 4 (got \(bits))") }
         guard ["3b", "7b", "7b_sharp"].contains(model) else { throw EngineError("convert: unknown model '\(model)' (3b, 7b, 7b_sharp)") }
         let fm = FileManager.default
         guard fm.fileExists(atPath: sourceURL.path) else { throw EngineError("convert: source checkpoint missing: \(sourceURL.path)") }
-        var src = try loadArrays(url: sourceURL)
+        var src = try loadSafetensors(sourceURL)
         let expected = expectedKeys ?? Set(ditExpectedKeys(DiTConfig.forModel(model)))
         guard Set(src.keys) == expected else {
             let missing = expected.subtracting(src.keys).sorted().prefix(5), extra = Set(src.keys).subtracting(expected).sorted().prefix(5)

@@ -163,6 +163,16 @@ public final class SeedVR2DiT {
         try SeedVR2DiT(weights: try WeightStore(safetensors: url), config: config, dtype: dtype, ropeAngleDType: ropeAngleDType)
     }
 
+    /// The block Linears must be quantised as the job says (`bits`, `groupSize`): the weights are read as stored, so a mismatch
+    /// would run the wrong maths. Dense (unquantised) block weights are a mismatch too.
+    public func checkQuantisation(bits: Int, groupSize: Int) throws {
+        let q = blocks.flatMap { $0.linears }.filter { $0.isQuantized }
+        guard !q.isEmpty else { throw EngineError("DiT weights are not quantised; the job says \(bits)-bit") }
+        if let bad = q.first(where: { $0.bits != bits || $0.groupSize != groupSize }) {
+            throw EngineError("DiT weights are \(bad.bits)-bit (group \(bad.groupSize)); the job says \(bits)-bit (group \(groupSize))")
+        }
+    }
+
     /// Quantise every block Linear (not the embeddings / patch layers) to `bits` (8 or 4), group size 64.
     public func quantizeBlocks(bits: Int, groupSize: Int = 64) {
         for b in blocks { for l in b.linears { l.quantize(bits: bits, groupSize: groupSize) } }

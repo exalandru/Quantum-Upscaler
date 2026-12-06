@@ -27,11 +27,10 @@ final class TabsAndJobsTests: XCTestCase {
         XCTAssertNotEqual(job.pipeline.map(\.id), tabs.tab(tab.id)!.pipeline.prefix(2).map(\.id))   // fresh stage identities
     }
 
-    func testSnapshotInTheQueueSurvivesTabEditsAndSeveralJobsShareAFile() throws {
-        var paths = Paths.testing(home: tmpRoot())
+    func testSnapshotInTheQueueSurvivesTabEditsAndSeveralJobsShareAFile() async throws {
+        let paths = Paths.testing(home: tmpRoot())
         defer { try? FileManager.default.removeItem(at: paths.home) }
-        let q = QueueController(paths: paths)
-        try? makeHone(models: paths.models)          // offline: Hone counts as installed
+        let (q, env) = try await testQueue(paths: paths); defer { env.cleanUp() }
         let tabs = makeTabs()
         let tab = tabs.add(DocTab.fresh(path: "/v/a.mov", info: info))
         tabs.update(tab.id) { $0.pipeline = [.seedvr2(.init(model: .b7sharp, output: .x4))] }
@@ -102,11 +101,10 @@ final class TabsAndJobsTests: XCTestCase {
         tabs.close(c.id); XCTAssertEqual(tabs.activeID, a.id)
     }
 
-    func testOutputNameForLog() throws {
-        var paths = Paths.testing(home: tmpRoot())
+    func testOutputNameForLog() async throws {
+        let paths = Paths.testing(home: tmpRoot())
         defer { try? FileManager.default.removeItem(at: paths.home) }
-        let q = QueueController(paths: paths)
-        try? makeHone(models: paths.models)          // offline: Hone counts as installed
+        let (q, env) = try await testQueue(paths: paths); defer { env.cleanUp() }
         try q.store.save(Job(id: "keep", shotPath: "/x/clip.mov", info: info, pipeline: [.hone()], order: 1))
         q.loadFromDisk()
         XCTAssertEqual(q.jobs.map(\.id), ["keep"])

@@ -62,8 +62,7 @@ final class OutputNamingTemplateTests: XCTestCase {
 final class OutputNamingQueueTests: XCTestCase {
     func makeQueue() -> (QueueController, Paths, URL) {
         let root = tmpDir(); var paths = Paths.testing(home: root)
-        try? makeHone(models: paths.models)          // offline: Hone counts as installed
-        return (QueueController(paths: paths), paths, root)
+        return (QueueController(paths: paths, models: offlineSource(root)), paths, root)
     }
     func tab(folder: URL, template: String = "{name}_fixed") -> DocTab {
         var t = DocTab.fresh(path: "/v/clip.mov", info: info)

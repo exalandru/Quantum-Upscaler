@@ -26,23 +26,19 @@ enum Goldens {
     }
 }
 
-/// Hone weights for the tests: mlx-community/Real-ESRGAN-general-x4v3 at the revision the app pins, as the app installs them
-/// (`$QVU_HONE_MODELS`, else `$QVU_HOME/models/hone`, else ~/Library/Application Support/com.exalandru.qvu/models/hone).
-/// Skips with instructions when they are not installed.
+/// Hone weights for the tests: the two files the store publishes (`realesr-general-x4v3` and `realesr-general-wdn-x4v3`, variant
+/// native, logical path `model/model.safetensors`), named by `$QVU_HONE_WEIGHTS` and `$QVU_HONE_WEIGHTS_WDN` (the engine never
+/// looks into a store; a store-installed model's blob paths come from `qvu-cli`/the Portal). Skips with instructions when unset.
 enum HoneWeights {
-    static let pinned = ["model.safetensors": "86f4714b7420203457f2b70a24ee52640098acb2b3fc4ceb5eab120de96b4265",
-                         "model_wdn.safetensors": "f321fe29403f2e424baff83fd7aa37c039a86289108902fbea3dea65cdbe89a8"]
-    static var dir: URL {
+    /// sha256 of the published blobs (catalogue release 2).
+    static let pinned = ["general": "d1ce1d2f490d4c37c061a06336e47cfd487696618a5420506e45f1daa9f0198d",
+                         "wdn": "9d5d7051dd021e050a927b343c0cd670d4b056a6588e129f3bc347516079b746"]
+    static func installed() throws -> (general: URL, wdn: URL) {
         let env = ProcessInfo.processInfo.environment
-        if let d = env["QVU_HONE_MODELS"] { return URL(fileURLWithPath: d) }
-        if let h = env["QVU_HOME"] { return URL(fileURLWithPath: h).appendingPathComponent("models/hone") }
-        return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/com.exalandru.qvu/models/hone")
-    }
-    static func installed() throws -> URL {
-        let d = dir
-        try XCTSkipUnless(pinned.keys.allSatisfy { FileManager.default.fileExists(atPath: d.appendingPathComponent($0).path) },
-                          "Hone weights not installed in \(d.path): run `qvu-cli install hone` (or Settings → Install Hone in the app), or set QVU_HONE_MODELS")
-        return d
+        guard let g = env["QVU_HONE_WEIGHTS"], let w = env["QVU_HONE_WEIGHTS_WDN"],
+              FileManager.default.fileExists(atPath: g), FileManager.default.fileExists(atPath: w)
+        else { throw XCTSkip("Hone weights not named: set QVU_HONE_WEIGHTS and QVU_HONE_WEIGHTS_WDN to the two store model files (realesr-general-x4v3, realesr-general-wdn-x4v3)") }
+        return (URL(fileURLWithPath: g), URL(fileURLWithPath: w))
     }
 }
 

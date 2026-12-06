@@ -48,9 +48,8 @@ public enum SystemInfo {
     }
 
     /// The status bar's model entry: installed SeedVR2 models with their precisions, and Hone. Missing models point to the
-    /// install sheet (Models…), which downloads the weights from Hugging Face.
-    public static func modelStatus(paths: Paths) -> [ModelStatus] {
-        let m = paths.models
+    /// install sheet (Models…), which installs them from the shared model store.
+    public static func modelStatus(models m: InstalledModels) -> [ModelStatus] {
         var parts = m.available.map { "\($0.model.label) \($0.precisions.map(\.label).joined(separator: "+"))" }
         if m.honeInstalled { parts.append("Hone") }
         if parts.isEmpty { return [ModelStatus(name: "Models", present: false, bytes: 0, detail: "none installed · open Models… to install")] }

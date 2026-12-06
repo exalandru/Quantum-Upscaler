@@ -57,13 +57,13 @@ struct GoldenFrameSource: FrameSource {
 /// Hone network and full stage against the frozen goldens (goldens/hone, the torch fp16 MPS reference run on the original
 /// realesr-general(-wdn)-x4v3 .pth weights): >= 45 dB, with the weights QVU installs (mlx-community/Real-ESRGAN-general-x4v3, fp16).
 final class HoneParityTests: XCTestCase {
-    /// The installed files are exactly the pinned mlx-community files, so the parity below is a statement about them.
-    func testInstalledWeightsAreThePinnedMLXCommunityFiles() throws {
-        let d = try HoneWeights.installed()
-        for (f, sha) in HoneWeights.pinned {
-            let data = try Data(contentsOf: d.appendingPathComponent(f), options: .mappedIfSafe)
+    /// The named files are exactly the published store blobs, so the parity below is a statement about them.
+    func testNamedWeightsAreThePublishedBlobs() throws {
+        let w = try HoneWeights.installed()
+        for (name, url) in [("general", w.general), ("wdn", w.wdn)] {
+            let data = try Data(contentsOf: url, options: .mappedIfSafe)
             let got = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-            XCTAssertEqual(got, sha, f)
+            XCTAssertEqual(got, HoneWeights.pinned[name], name)
         }
     }
 
@@ -73,7 +73,7 @@ final class HoneParityTests: XCTestCase {
         var nets: [Double: HoneNet] = [:]
         for (name, e) in (meta["sr"] as! [String: [String: Any]]).sorted(by: { $0.key < $1.key }) {
             let w = (e["dni_weight"] as! NSNumber).doubleValue
-            let net = try nets[w] ?? HoneNet(dniWeight: w, dir: weights)
+            let net = try nets[w] ?? HoneNet(dniWeight: w, general: weights.general, wdn: weights.wdn)
             nets[w] = net
             let input = try Goldens.npy("hone", e["input"] as! String)
             let rgb = input.mlx().asType(.float32) / Float(65535)
@@ -98,7 +98,7 @@ final class HoneParityTests: XCTestCase {
         for (name, e) in (meta["stage"] as! [String: [String: Any]]).sorted(by: { $0.key < $1.key }) {
             var params = e["params"] as! [String: Any]
             guard params["stabilise"] as? Bool == stabilise else { continue }
-            params["weights"] = weights.path
+            params["weights"] = weights.general.path; params["weights_wdn"] = weights.wdn.path
             cases += 1
             let range = e["range"] as! [String: NSNumber]
             let out = Repo.scratch.appendingPathComponent("hone_\((name as NSString).lastPathComponent).mov").path

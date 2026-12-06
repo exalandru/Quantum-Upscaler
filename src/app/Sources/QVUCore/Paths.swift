@@ -3,10 +3,11 @@ import Foundation
 /// Where QVU keeps its data. Everything lives under one per-user folder, `~/Library/Application Support/com.exalandru.qvu/`
 /// (`$QVU_HOME` overrides it for tests and development):
 ///
-///     models/      installed weights (see `InstalledModels`) and models/.downloads/ (resumable downloads, deleted after install)
 ///     jobs/        one folder per render job (job.json, step files, stage movies, engine.log, thumb.jpg)
 ///     previews/    Preview-frame stills per tab;  thumbs/  tab thumbnails;  tmp/  engine scratch
-///     presets/     user presets;  settings.json, tabs.json, calibration.json, timings.json, weights-verified.json
+///     presets/     user presets;  settings.json, tabs.json, calibration.json, timings.json
+///
+/// Model weights are not here: the shared QuantumStore holds them (`ModelSource`).
 ///
 /// Finished renders go to the output folder of the job, else `AppSettings.outputFolder`, else `rendersDir` (`~/Movies/QVU`).
 public struct Paths: Sendable {
@@ -24,10 +25,7 @@ public struct Paths: Sendable {
     public var rendersDir: URL
 
     public var jobsDir: URL { home.appendingPathComponent("jobs") }
-    public var modelsDir: URL { home.appendingPathComponent("models") }
-    public var models: InstalledModels { InstalledModels(root: modelsDir) }
     public var mlxEngineAvailable: Bool { FileManager.default.isExecutableFile(atPath: mlxEngine.path) }
-    public var weightsVerifiedFile: URL { home.appendingPathComponent("weights-verified.json") }
     public var calibrationFile: URL { home.appendingPathComponent("calibration.json") }
     public var tabsFile: URL { home.appendingPathComponent("tabs.json") }
     public var settingsFile: URL { home.appendingPathComponent("settings.json") }
@@ -82,7 +80,7 @@ public struct Paths: Sendable {
     public func jobDir(_ id: String) -> URL { jobsDir.appendingPathComponent(id) }
 }
 
-/// Files shipped inside the app: the SeedVR2 text embeddings and the third-party notice. In the app bundle they sit in
+/// Files shipped inside the app: the SeedVR2 positive text embedding, the store requirements and the third-party notice. In the app bundle they sit in
 /// Contents/Resources (the Makefile copies them); in a SwiftPM build (tests, `swift run`) they come from QVUCore's resource bundle.
 public enum BundledResources {
     public static func url(_ name: String, _ ext: String) -> URL {

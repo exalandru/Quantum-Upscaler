@@ -1,0 +1,19 @@
+{
+  "input" : "\/x.mov",
+  "output" : "<ROOT>\/jobs\/g1\/stage-1.mov",
+  "params" : {
+    "batch" : "auto",
+    "bits" : 8,
+    "color" : "lab",
+    "dit" : "<STORE:dit/dit.safetensors>",
+    "group_size" : 64,
+    "model" : "7b_sharp",
+    "output" : "x4",
+    "precision" : "q8",
+    "seed" : 7,
+    "softness" : 0,
+    "text_pos" : "<BUNDLE>/text_pos.safetensors",
+    "vae" : "<STORE:vae/vae.safetensors>"
+  },
+  "stage" : "seedvr2"
+}
