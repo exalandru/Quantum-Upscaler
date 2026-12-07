@@ -93,6 +93,8 @@ final class AppModel: JobNotifier {
 
         let renderer = PreviewRenderer(paths: paths, server: server, models: queue.models)
         lane.use(renderer)
+        // Removing or switching a model in the Models sheet: the warm engine lets go of it first (its lease ends), then GC runs.
+        queue.models.models.willRelease = { [renderer] ids in await renderer.releaseWarm(ifHolding: ids) }
         lane.gpuBusy = { [weak queue] in MainActor.assumeIsolated { queue?.running ?? false } }
         lane.onResult = { [weak self] r in MainActor.assumeIsolated { self?.previewArrived(r) } }
 

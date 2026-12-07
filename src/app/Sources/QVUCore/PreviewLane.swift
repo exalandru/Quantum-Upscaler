@@ -128,9 +128,20 @@ public final class PreviewRenderer: @unchecked Sendable {
     /// The model store (the app passes the queue's: one install at a time). Previews resolve their weights through it, under a
     /// lease held for the render, and install Hone the first time a preview needs it.
     public let models: ModelSource
+    /// The lease of what the warm server has loaded; lives as long as the server does.
+    public let warm = WarmModelHold()
 
     public init(paths: Paths, server: MLXServer? = nil, models: ModelSource) {
         self.paths = paths; self.server = server; self.models = models
+        server?.onStop = { [warm] _ in warm.serverStopped() }
+    }
+
+    /// Models are about to be removed or replaced in the store: when the warm server holds any of `ids`, stop it and wait until
+    /// its lease is released, so the garbage collection that follows can delete the blobs. Otherwise nothing happens.
+    public func releaseWarm(ifHolding ids: [String]) async {
+        guard warm.holds(anyOf: ids) else { return }
+        server?.stop()
+        await warm.releaseAll()
     }
 
     public func cancel() {
@@ -167,6 +178,8 @@ public final class PreviewRenderer: @unchecked Sendable {
         let steps = Steps.steps(for: job)
         var input: (path: String, size: Size) = (job.shotPath, Size(job.info.width, job.info.height))
         if let r = RuntimeSelection.firstRefusal(in: job.pipeline, source: input.size) { throw StepFailure(message: r.reason.localizedDescription) }
+        var warmEpoch = 0
+        var warmIds: [String]?
         var total = 0.0
         var estimates: [String: [String: Double]] = [:]
         var last: (Int, Int) = (0, 0)
@@ -177,6 +190,7 @@ public final class PreviewRenderer: @unchecked Sendable {
             var spec: [String: Any] = ["input": input.path]
             let out: String
             var useServer = false
+            warmIds = nil
             switch step {
             case .stage(let n, let st):
                 out = dir.appendingPathComponent("pstage-\(n).mov").path
@@ -186,6 +200,7 @@ public final class PreviewRenderer: @unchecked Sendable {
                     do { eff = try RuntimeSelection.resolve(st.seedvr2, models: await models.installed, engineAvailable: paths.mlxEngineAvailable) }
                     catch { throw StepFailure(message: error.localizedDescription) }
                     let files: (dit: URL, vae: URL, bits: Int, groupSize: Int)
+                    warmEpoch = warm.epoch
                     do {
                         let held = try await models.acquire([.seedvr2(st.seedvr2.model, eff.precision)])
                         await lease?.release(); lease = held
@@ -195,6 +210,7 @@ public final class PreviewRenderer: @unchecked Sendable {
                                                                 effective: eff, dit: files.dit, vae: files.vae, textPos: paths.textPos,
                                                                 bits: files.bits, groupSize: files.groupSize)
                     useServer = server != nil
+                    warmIds = ModelNeed.seedvr2(st.seedvr2.model, eff.precision).modelIds
                 } else {
                     if !(await models.installed).honeInstalled {
                         do { try await models.ensureHone() } catch { throw StepFailure(message: "Hone weights could not be installed: \(error.localizedDescription)") }
@@ -223,6 +239,10 @@ public final class PreviewRenderer: @unchecked Sendable {
                 setServing(true)
                 defer { setServing(false) }
                 result = try await server.run(jobJSON: specURL) { _ in }
+                // The server has switched to these weights: its lease replaces the previous warm one (kept while it lives).
+                if let held = lease, let ids = warmIds, server.isRunning {
+                    if await warm.adopt(held, modelIds: ids, epoch: warmEpoch) { lease = nil }
+                }
                 if result.cancelled { throw CancellationError() }
             } else {
                 // SeedVR2 without a server (not wired) still runs the engine once; Hone and the final run the engine too.

@@ -3,16 +3,20 @@ import XCTest
 import MLX
 @testable import SeedVR2MLX
 
+/// The store-installed q8 DiT of SeedVR2 7B-sharp: its key table must equal the quantised key table
+/// (the model's keys plus `.scales`/`.biases` for every weight the converter quantises). Skips when the
+/// model is not installed in the dev store.
 final class DiTWeightKeysTests: MLXTestCase {
-    static let ditURL = URL(fileURLWithPath: ProcessInfo.processInfo.environment["QVU_DIT"] ?? "$QUANTUM_DEV_DATA/QVU/models/SEEDVR2/seedvr2_ema_7b_sharp_fp16.safetensors")
-
     func testKeyTableEqualsCheckpoint() throws {
-        try XCTSkipUnless(FileManager.default.fileExists(atPath: Self.ditURL.path))
-        let ws = try WeightStore(safetensors: Self.ditURL)
-        let expected = Set(ditExpectedKeys()), actual = Set(ws.keys)
+        guard let url = Paths.installedDiT(modelId: "seedvr2-7b-sharp", variant: "q8") else {
+            throw XCTSkip("seedvr2-7b-sharp q8 not installed in the dev store \(DevStore.root.path)")
+        }
+        let ws = try WeightStore(safetensors: url)
+        let expected = ditQuantisedKeyTable(.b7)
+        let actual = Set(ws.keys)
         XCTAssertEqual(expected.subtracting(actual), [])
         XCTAssertEqual(actual.subtracting(expected), [])
-        XCTAssertEqual(actual.count, 1128)
+        XCTAssertEqual(actual.count, 1704)   // 1128 keys + 288 quantised weights x (scales + biases)
     }
 }
 
@@ -54,14 +58,21 @@ final class DiTWindowTests: MLXTestCase {
     }
 }
 
-/// Block-by-block and full-forward parity against numz (bf16) on the small video case `dit_small`
-/// (21 frames at 640x480 -> 6x60x80 latents, 7200 tokens, shifted and unshifted windows, edge windows).
+/// Block-by-block and full-forward parity of the store q8 DiT (7B-sharp) against numz's bf16 goldens
+/// on the small video case `dit_small` (21 frames at 640x480 -> 6x60x80 latents, 7200 tokens,
+/// shifted and unshifted windows, edge windows). The weights are the quantised checkpoint the engine
+/// runs (`checkQuantisation(bits: 8, groupSize: 64)`, as SeedVR2Engine does); the goldens are numz's
+/// unquantised bf16 run, so the bounds below are q8-vs-bf16 distances.
 final class DiTParityTests: MLXTestCase {
     func loadSmall() throws -> (SeedVR2DiT, [String: MLXArray], [String: MLXArray]) {
-        try XCTSkipUnless(FileManager.default.fileExists(atPath: DiTWeightKeysTests.ditURL.path))
+        guard let url = Paths.installedDiT(modelId: "seedvr2-7b-sharp", variant: "q8") else {
+            throw XCTSkip("seedvr2-7b-sharp q8 not installed in the dev store \(DevStore.root.path)")
+        }
         let call = try loadArrays(url: try Paths.golden("dit_small", "dit_call1.safetensors"))
         let blk = try loadArrays(url: try Paths.golden("dit_small", "dit_blocks1.safetensors"))
-        return (try SeedVR2DiT.load(from: DiTWeightKeysTests.ditURL, dtype: .bfloat16, ropeAngleDType: .bfloat16), call, blk)
+        let dit = try SeedVR2DiT.load(from: url, dtype: .bfloat16, ropeAngleDType: .bfloat16)
+        try dit.checkQuantisation(bits: 8, groupSize: 64)
+        return (dit, call, blk)
     }
 
     func testEmbedAndBlocks() throws {
@@ -71,7 +82,9 @@ final class DiTParityTests: MLXTestCase {
         let (vid, txt, emb) = dit.embed(vid: call["vid"]!, shape: shape, txt: call["txt"]!, timestep: 1000)
         let pv = parity(vid, blk["vid_in.0"]!), pt = parity(txt, blk["txt_in.0"]!), pe = parity(emb, blk["emb_in.0"]!)
         print("[parity] DiT embed vid \(pv.relL2) txt \(pt.relL2) emb \(pe.relL2)")
-        XCTAssertLessThan(pv.relL2, 6e-3); XCTAssertLessThan(pt.relL2, 6e-3); XCTAssertLessThan(pe.relL2, 6e-3)
+        XCTAssertLessThan(pv.relL2, 6e-3)   // TOLERANCE: to be measured on q8 at the first GPU run
+        XCTAssertLessThan(pt.relL2, 6e-3)   // TOLERANCE: to be measured on q8 at the first GPU run
+        XCTAssertLessThan(pe.relL2, 6e-3)   // TOLERANCE: to be measured on q8 at the first GPU run
         // every block, each fed with the golden output of the previous one (isolated error)
         var gv = blk["vid_in.0"]!, gt = blk["txt_in.0"]!
         var worst: Float = 0
@@ -80,8 +93,8 @@ final class DiTParityTests: MLXTestCase {
             gv = blk["block\(i).0"]!; gt = blk["block\(i).1"]!
             let pvb = parity(r.vid, gv), ptb = parity(r.txt, gt)
             worst = max(worst, pvb.relL2)
-            XCTAssertLessThan(pvb.relL2, 2e-2, "block \(i) vid")
-            XCTAssertLessThan(ptb.relL2, 2e-2, "block \(i) txt")
+            XCTAssertLessThan(pvb.relL2, 2e-2, "block \(i) vid")   // TOLERANCE: to be measured on q8 at the first GPU run
+            XCTAssertLessThan(ptb.relL2, 2e-2, "block \(i) txt")   // TOLERANCE: to be measured on q8 at the first GPU run
         }
         print("[parity] DiT per-block (golden input) worst vid relL2 = \(worst)")
     }
@@ -93,7 +106,8 @@ final class DiTParityTests: MLXTestCase {
         let out = try dit.forward(vid: call["vid"]!, shape: shape, txt: call["txt"]!, timestep: 1000)
         let p = parity(out, call["out"]!)
         print("[parity] DiT full forward (36 blocks) vs numz bf16: \(p)")
-        XCTAssertLessThan(p.relL2, 6e-2)          // two bf16 chains diverge; exact-math MLX fp32 sits at 3.3e-2 from numz
+        XCTAssertLessThan(p.relL2, 6e-2)          // TOLERANCE: to be measured on q8 at the first GPU run
+                                                  // (bf16 reference bound: two bf16 chains diverge; exact-math MLX fp32 sat at 3.3e-2 from numz)
         // x0 = noise - v against the latent numz decoded
         let vae = try loadArrays(url: try Paths.golden("dit_small", "vae_decode_1.safetensors"))
         let noise = call["vid"]![0..., 0 ..< 16]
@@ -101,26 +115,6 @@ final class DiTParityTests: MLXTestCase {
         let ref = ncthwToNthwc(vae["z"]!).reshaped(-1, 16).asType(.float32) * 0.9152
         let px = parity(x0, ref)
         print("[parity] one-step latent vs numz decode input: \(px)")
-        XCTAssertLessThan(px.relL2, 8e-2)   // 5.3e-2 measured: bf16 chain divergence, not a port error
-    }
-
-    /// The two shipped precisions (MLX affine, group 64, block Linears) against the bf16 DiT of the same MLX code.
-    func testQ8AndQ6StayClose() throws {
-        var results: [Int: Double] = [:]
-        for bits in [8, 6] {
-            let (dit, call, _) = try loadSmall()
-            let sh = call["vid_shape"]!.asArray(Int.self)
-            let shape = (t: sh[0], h: sh[1], w: sh[2])
-            let ref = try dit.forward(vid: call["vid"]!, shape: shape, txt: call["txt"]!, timestep: 1000)
-            eval(ref)
-            dit.quantizeBlocks(bits: bits)
-            let q = try dit.forward(vid: call["vid"]!, shape: shape, txt: call["txt"]!, timestep: 1000)
-            let p = parity(q, ref)
-            print("[parity] q\(bits) vs bf16 (same MLX code): \(p)")
-            results[bits] = Double(p.relL2)
-        }
-        XCTAssertLessThan(results[8]!, 5e-2)
-        XCTAssertLessThan(results[6]!, 1e-1)          // measured 6.8e-2 (7B) / 4.7e-2 (3B); bf16 vs numz is itself 3.9e-2
-        XCTAssertGreaterThan(results[6]!, results[8]!)           // fewer bits, larger error: the bits really changed
+        XCTAssertLessThan(px.relL2, 8e-2)   // TOLERANCE: to be measured on q8 at the first GPU run (bf16 reference measured 5.3e-2)
     }
 }

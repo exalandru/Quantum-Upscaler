@@ -64,15 +64,12 @@ final class SeedVR2ImageRunnerSourceRectTests: MLXTestCase {
     }
 }
 
-/// §2 GPU tests: the runner on the installed SeedVR2 **3B** (q8) weights, read-only.
+/// §2 GPU tests: the runner on the installed SeedVR2 **3B** (q8) weights from the dev store, read-only.
 /// Skips with a printed reason when the weights are missing. Never loads a 7B.
 final class SeedVR2ImageRunnerGPUTests: MLXTestCase {
-    static let modelsDir: URL = {
-        if let h = ProcessInfo.processInfo.environment["QVU_HOME"] { return URL(fileURLWithPath: h).appendingPathComponent("models") }
-        return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/com.exalandru.qvu/models")
-    }()
-    static let ditURL = modelsDir.appendingPathComponent("seedvr2-3b/q8/dit.safetensors")
-    static let vaeURL = modelsDir.appendingPathComponent("seedvr2-vae/vae.safetensors")
+    /// The store-installed 3B q8 DiT and its VAE (every seedvr2 variant ships its fp16 VAE in the same manifest).
+    static let ditURL = DevStore.file(modelId: "seedvr2-3b", variant: "q8", logicalPath: "dit/dit.safetensors")
+    static let vaeURL = DevStore.file(modelId: "seedvr2-3b", variant: "q8", logicalPath: "vae/vae.safetensors")
     static let textPosURL = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().appendingPathComponent("Fixtures/text_pos.safetensors")
 
@@ -83,10 +80,10 @@ final class SeedVR2ImageRunnerGPUTests: MLXTestCase {
     func requireWeights() throws {
         var missing = [String]()
         for (name, u) in [("dit", Self.ditURL), ("vae", Self.vaeURL), ("textPos", Self.textPosURL)]
-            where !FileManager.default.fileExists(atPath: u.path) {
-            missing.append("\(name): \(u.path)")
+            where u == nil || !FileManager.default.fileExists(atPath: u!.path) {
+            missing.append("\(name): \(u?.path ?? "not installed")")
         }
-        try XCTSkipUnless(missing.isEmpty, "SeedVR2 3B weights not installed — missing " + missing.joined(separator: ", "))
+        try XCTSkipUnless(missing.isEmpty, "SeedVR2 3B q8 not installed in the dev store \(DevStore.root.path) — missing " + missing.joined(separator: ", "))
     }
 
     /// 256x192 smooth synthetic PNG (same generator as the QIUImaging lossy-round-trip tests).
@@ -131,9 +128,10 @@ final class SeedVR2ImageRunnerGPUTests: MLXTestCase {
     }
 
     private func request(input: URL, output: URL, tileSize: Int) -> SeedVR2ImageRequest {
+        // requireWeights() has skipped when either store file is missing, so the unwraps are safe.
         SeedVR2ImageRequest(model: "3b", input: input, output: output, format: .png, scale: 2,
                             seed: 42, colourFix: true, region: nil, tileSize: tileSize,
-                            dit: Self.ditURL, vae: Self.vaeURL, textPos: Self.textPosURL, bits: 8, groupSize: 64)
+                            dit: Self.ditURL!, vae: Self.vaeURL!, textPos: Self.textPosURL, bits: 8, groupSize: 64)
     }
 
     /// (a) single pass: 256x192 -> 512x384, finite, mean colour within 0.05 of the input.

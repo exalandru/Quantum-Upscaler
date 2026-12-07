@@ -160,7 +160,7 @@ final class ProgressParserV4Tests: XCTestCase {
 /// A fake `qvu-engine --serve` speaking the real protocol (POSIX sh). A "hang" job is a background `sleep` with its output
 /// detached (a killed engine never leaves a process holding the stdout pipe open), so a cancel is observable: the reader
 /// kills it (SIGKILL: the test runner may hand down an ignored SIGTERM) and answers "cancelled".
-private func makeFakeEngine(in dir: URL) throws -> URL {
+func makeFakeEngine(in dir: URL) throws -> URL {
     let script = #"""
     #!/bin/sh
     emit() { printf '%s\n' "$1"; }

@@ -8,7 +8,7 @@ import MLX
 /// (what QVU renders today; its distance from fp32 is the noise floor MLX cannot beat).
 final class VAEParityTests: MLXTestCase {
     func check(dtype: DType, encTol: Float, decTol: Float, frames: [Int]) throws {
-        let vae = try SeedVR2VAE.load(from: Paths.vae, dtype: dtype)
+        let vae = try SeedVR2VAE.load(from: try Paths.requireVAE(), dtype: dtype)
         for t in frames {
             let g = try loadArrays(url: try Paths.golden("video21_x2", "vae_unit_t\(t).safetensors"))
             let z = try vae.encode(ncthwToNthwc(g["x"]!))
@@ -32,9 +32,10 @@ final class VAEParityTests: MLXTestCase {
         let g = try loadArrays(url: try Paths.golden("video21_x2", "vae_unit_t21.safetensors"))
         let x = ncthwToNthwc(g["x"]!)
         var cfg = VAEConfig()
-        let a = try SeedVR2VAE.load(from: Paths.vae, config: cfg, dtype: .float32).encode(x)
+        let vaeURL = try Paths.requireVAE()
+        let a = try SeedVR2VAE.load(from: vaeURL, config: cfg, dtype: .float32).encode(x)
         cfg.sliceFrames = 8
-        let b = try SeedVR2VAE.load(from: Paths.vae, config: cfg, dtype: .float32).encode(x)
+        let b = try SeedVR2VAE.load(from: vaeURL, config: cfg, dtype: .float32).encode(x)
         let p = parity(a, b)
         print("[parity] slice 4 vs slice 8 encode: \(p)")
         XCTAssertLessThan(p.relL2, 1e-5)
@@ -47,7 +48,7 @@ final class VAEPipelineGoldenTests: MLXTestCase {
     func testTiledEncodeDecodeVsNumz() throws {
         let e = try loadArrays(url: try Paths.golden("video21_x2", "vae_encode_1.safetensors"))
         let d = try loadArrays(url: try Paths.golden("video21_x2", "vae_decode_1.safetensors"))
-        let vae = try SeedVR2VAE.load(from: Paths.vae, dtype: .float16)
+        let vae = try SeedVR2VAE.load(from: try Paths.requireVAE(), dtype: .float16)
         let tile = TileConfig(size: 1024, overlap: 128)
         let z = try vae.encode(ncthwToNthwc(e["x"]!), tile: tile)
         let pe = parity(z, ncthwToNthwc(e["latent_raw"]!))

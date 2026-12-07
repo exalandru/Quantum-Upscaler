@@ -6,12 +6,12 @@ import MediaTestSupport
 @testable import SeedVR2MLX
 
 /// The stage-job contract of the engine process: parsing of the file the app writes, events, weight checks. Heavier cases
-/// (a real run on a tiny synthetic movie) skip when no SeedVR2 model is installed (install one with the app or
-/// `qvu-cli install 3b --precision q6`).
+/// (a real run on a tiny synthetic movie) skip when no SeedVR2 model is installed in the dev store (install one with
+/// the app's Models… sheet or the Portal).
 final class EngineContractTests: MLXTestCase {
     /// Params of an installed model, as the app writes them; skips when none is installed.
     func installed() throws -> String {
-        guard let p = Paths.installedSeedParams() else { throw XCTSkip("no SeedVR2 model installed in \(Paths.installedModels.path)") }
+        guard let p = Paths.installedSeedParams() else { throw XCTSkip("no SeedVR2 model installed in the dev store \(DevStore.root.path)") }
         return p.map { Int($0.value) != nil ? "\"\($0.key)\":\($0.value)" : "\"\($0.key)\":\"\($0.value)\"" }.joined(separator: ",")   // bits / group_size are numbers
     }
 

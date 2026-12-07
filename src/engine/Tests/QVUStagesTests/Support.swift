@@ -1,4 +1,5 @@
 import Foundation
+import MLXTestSupport
 import XCTest
 import MLX
 @testable import QVUStages
@@ -27,18 +28,23 @@ enum Goldens {
 }
 
 /// Hone weights for the tests: the two files the store publishes (`realesr-general-x4v3` and `realesr-general-wdn-x4v3`, variant
-/// native, logical path `model/model.safetensors`), named by `$QVU_HONE_WEIGHTS` and `$QVU_HONE_WEIGHTS_WDN` (the engine never
-/// looks into a store; a store-installed model's blob paths come from `qvu-cli`/the Portal). Skips with instructions when unset.
+/// native, logical path `model/model.safetensors`), named by `$QVU_HONE_WEIGHTS` and `$QVU_HONE_WEIGHTS_WDN` when set; otherwise
+/// resolved from the dev store (`DevStore`: `$QP_STORE_ROOT`, else $QUANTUM_DEV_DATA/QuantumStore). Skips when neither has them.
 enum HoneWeights {
     /// sha256 of the published blobs (catalogue release 2).
     static let pinned = ["general": "d1ce1d2f490d4c37c061a06336e47cfd487696618a5420506e45f1daa9f0198d",
                          "wdn": "9d5d7051dd021e050a927b343c0cd670d4b056a6588e129f3bc347516079b746"]
     static func installed() throws -> (general: URL, wdn: URL) {
         let env = ProcessInfo.processInfo.environment
-        guard let g = env["QVU_HONE_WEIGHTS"], let w = env["QVU_HONE_WEIGHTS_WDN"],
-              FileManager.default.fileExists(atPath: g), FileManager.default.fileExists(atPath: w)
-        else { throw XCTSkip("Hone weights not named: set QVU_HONE_WEIGHTS and QVU_HONE_WEIGHTS_WDN to the two store model files (realesr-general-x4v3, realesr-general-wdn-x4v3)") }
-        return (URL(fileURLWithPath: g), URL(fileURLWithPath: w))
+        func named(_ key: String, _ modelId: String) -> URL? {
+            if let p = env[key], FileManager.default.fileExists(atPath: p) { return URL(fileURLWithPath: p) }
+            return DevStore.file(modelId: modelId, variant: "native", logicalPath: "model/model.safetensors")
+        }
+        guard let g = named("QVU_HONE_WEIGHTS", "realesr-general-x4v3"),
+              let w = named("QVU_HONE_WEIGHTS_WDN", "realesr-general-wdn-x4v3") else {
+            throw XCTSkip("Hone weights not installed in the dev store \(DevStore.root.path): install realesr-general-x4v3 and realesr-general-wdn-x4v3 (variant native), or name the two files with QVU_HONE_WEIGHTS / QVU_HONE_WEIGHTS_WDN")
+        }
+        return (g, w)
     }
 }
 
