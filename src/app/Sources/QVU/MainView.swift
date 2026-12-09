@@ -66,15 +66,15 @@ struct MainView: View {
     var body: some View {
         VStack(spacing: 0) {
             ToolbarView(app: app)
-            TabBarView(app: app)
+            if app.mode == .video { TabBarView(app: app) }
             GeometryReader { geo in
                 let total = Double(geo.size.width)
                 let left = SidebarLayout.clamp(leftWidth, minimum: SidebarLayout.leftMin, total: total, other: rightWidth)
                 let right = SidebarLayout.clamp(rightWidth, minimum: SidebarLayout.rightMin, total: total, other: left)
                 HStack(spacing: 0) {
-                    InspectorView(app: app).frame(width: left)       // settings on the left
+                    Group { if app.mode == .video { InspectorView(app: app) } else { ImageInspectorView(app: app) } }.frame(width: left)       // settings on the left
                     SidebarDivider(width: $leftWidth, edge: .leading, minimum: SidebarLayout.leftMin, total: total, other: right, fallback: SidebarLayout.leftDefault)
-                    ViewerView(app: app)
+                    if app.mode == .video { ViewerView(app: app) } else { ImageViewerView(app: app) }
                     SidebarDivider(width: $rightWidth, edge: .trailing, minimum: SidebarLayout.rightMin, total: total, other: left, fallback: SidebarLayout.rightDefault)
                     QueueView(app: app).frame(width: right)          // render queue on the right
                 }
@@ -100,6 +100,7 @@ struct MainView: View {
         .ignoresSafeArea(.container, edges: .top)
         .overlay { if app.showModels { ModelsOverlay(app: app) } }
         .onReceive(statusTimer) { _ in app.refreshStatus() }
+        .onChange(of: app.queue.running) { _, _ in app.image.schedulePreview() }       // a queue job holds the GPU: the region preview waits for it
         .onChange(of: app.tracks) { _, _ in app.syncViewer() }
         .onChange(of: app.trackAID) { _, _ in app.syncViewer() }
         .onChange(of: app.trackBID) { _, _ in app.syncViewer() }
@@ -151,11 +152,14 @@ struct ToolbarView: View {
     var body: some View {
         HStack(spacing: Theme.s3) {
             Color.clear.frame(width: 62)   // native traffic lights sit here
-            Text("Quantum Video Upscaler").font(Theme.fontSM(.semibold)).foregroundStyle(Theme.muted)
+            Text("Quantum Upscaler").font(Theme.fontSM(.semibold)).foregroundStyle(Theme.muted)
+            ModeSwitch(app: app)
             Spacer(minLength: 0)
             HStack(spacing: Theme.s2) {
+                if q.running { Tag(text: "1 running") }
                 Tag(text: "\(q.waitingJobs.count) waiting")
-                if q.running || !q.waitingJobs.isEmpty {
+                // Still images have no timing model yet (they count 0 s): no estimate is shown until there is one.
+                if q.running || !q.waitingJobs.isEmpty, q.queueRemainingSeconds > 0 {
                     let rem = q.queueRemainingSeconds
                     Tag(text: "est. \(Estimate.format(rem))")
                     Tag(text: "done ≈ \(Self.clock.string(from: Date().addingTimeInterval(rem)))", style: .acc)
@@ -183,6 +187,35 @@ struct ToolbarView: View {
     }
 
     static let clock: DateFormatter = { let f = DateFormatter(); f.dateFormat = "HH:mm"; return f }()
+}
+
+/// Video | Image, each with the number of files open in that mode.
+struct ModeSwitch: View {
+    @Bindable var app: AppModel
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(AppMode.allCases, id: \.self) { m in
+                let on = app.mode == m
+                let count = m == .video ? app.tabs.tabs.count : app.image.images.count
+                Button { app.mode = m } label: {
+                    HStack(spacing: 8) {
+                        Text(m.rawValue).font(Theme.fontSM(on ? .medium : .regular)).foregroundStyle(on ? Theme.text : Theme.muted)
+                        Text("\(count)").font(Theme.fontXS()).foregroundStyle(on ? Theme.accent : Theme.faint)
+                            .padding(.horizontal, on ? 6 : 0).frame(minWidth: 18, minHeight: 18)
+                            .background(Capsule().fill(on ? Theme.accentTint : .clear))
+                    }
+                    .padding(.horizontal, 12).frame(height: Theme.sizeS)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(on ? Theme.raised : .clear)
+                        .shadow(color: on ? .black.opacity(0.4) : .clear, radius: 1, y: 1))
+                    .contentShape(Rectangle())
+                }.buttonStyle(.plain)
+            }
+        }
+        .padding(2)
+        .background(RoundedRectangle(cornerRadius: Theme.radius).fill(Theme.sunken))
+        .overlay(RoundedRectangle(cornerRadius: Theme.radius).stroke(Theme.line, lineWidth: 1))
+        .help("Video | Image — each mode keeps its own open files")
+    }
 }
 
 // MARK: - File tabs
@@ -374,22 +407,34 @@ struct QueueView: View {
     @Bindable var app: AppModel
 
     var body: some View {
-        let active = app.queue.visibleJobs.filter { $0.state != .done }
-        let done = app.queue.visibleJobs.filter { $0.state == .done }
+        let q = app.queue
+        let jobs = q.visibleJobs
+        let running = jobs.filter { $0.state == .running }
+        let waiting = jobs.filter { $0.state == .ready }
+        let stopped = jobs.filter { $0.state == .failed || $0.state == .cancelled }
+        let done = jobs.filter { $0.state == .done }
         VStack(spacing: 0) {
-            HStack { HeaderLabel(text: "Render queue"); Spacer() }
-                .padding(.init(top: Theme.s3, leading: Theme.s3, bottom: Theme.s2, trailing: Theme.s3))
+            HStack(spacing: Theme.s2) {
+                HeaderLabel(text: "Render queue")
+                Spacer(minLength: 0)
+                Text("Run").font(Theme.fontXS()).foregroundStyle(Theme.faint)
+                QVUSwitch(isOn: Binding(get: { q.running }, set: { on in if on { q.start() } else { q.requestPauseAfterCurrent() } }))
+                    .help(q.running ? "Pause after the running job" : "Run the queue")
+            }
+            .padding(.init(top: Theme.s3, leading: Theme.s3, bottom: Theme.s2, trailing: Theme.s3))
             ScrollView {
                 LazyVStack(spacing: Theme.s2) {
-                    if app.queue.visibleJobs.isEmpty {
+                    if jobs.isEmpty {
                         VStack(spacing: 6) {
                             Text("Nothing queued").font(Theme.fontMD(.medium)).foregroundStyle(Theme.muted)
-                            Hint(text: "Add to render queue puts a copy of the open tab's settings here")
+                            Hint(text: "Add to render queue puts a copy of the open file's settings here")
                         }
                         .frame(maxWidth: .infinity, minHeight: 120)
                         .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).stroke(Theme.line, style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
                     }
-                    ForEach(active) { j in JobCard(app: app, job: j) }
+                    section("Running", running)
+                    section("Waiting", waiting)
+                    section("Failed or cancelled", stopped)
                     if !done.isEmpty {
                         HStack {
                             HeaderLabel(text: "Done")
@@ -397,7 +442,7 @@ struct QueueView: View {
                             Button { app.clearFinishedJobs() } label: { Text("Clear").font(Theme.fontXS(.medium)).foregroundStyle(Theme.muted) }
                                 .buttonStyle(.plain).help("Remove the finished jobs from the queue (the rendered files stay on disk)")
                         }
-                        .padding(.init(top: Theme.s3, leading: Theme.s1, bottom: Theme.s1, trailing: Theme.s1))
+                        .padding(.init(top: Theme.s2, leading: Theme.s1, bottom: Theme.s1, trailing: Theme.s1))
                         ForEach(done) { j in JobCard(app: app, job: j) }
                     }
                 }
@@ -405,6 +450,14 @@ struct QueueView: View {
             }
         }
         .background(Theme.panel)
+    }
+
+    @ViewBuilder func section(_ title: String, _ jobs: [Job]) -> some View {
+        if !jobs.isEmpty {
+            HStack { HeaderLabel(text: title); Spacer() }
+                .padding(.init(top: Theme.s2, leading: Theme.s1, bottom: Theme.s1, trailing: Theme.s1))
+            ForEach(jobs) { j in JobCard(app: app, job: j) }
+        }
     }
 }
 
@@ -416,6 +469,11 @@ struct JobCard: View {
     var q: QueueController { app.queue }
     var selected: Bool { app.selectedJobID == job.id }
     var progress: RunProgress? { q.progress?.jobID == job.id ? q.progress : nil }
+    /// Video: the frozen name; image: the frozen name with its extension (the card shows the file that will be written).
+    var title: String {
+        guard let spec = job.image else { return job.displayTitle }
+        return ImageOutputNaming.fileName(base: job.displayTitle, format: spec.settings.format)
+    }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -423,11 +481,11 @@ struct JobCard: View {
                 if let img = ThumbCache.image(q.thumbnailURL(job.id)) { Image(nsImage: img).resizable().scaledToFill().saturation(job.state == .done ? 0.8 : 1) }
                 else { Theme.raised }
             }
-            .frame(width: 112).frame(maxHeight: .infinity).clipped()
+            .frame(width: 92).frame(maxHeight: .infinity).clipped()
             VStack(alignment: .leading, spacing: 6) {
-                Text(job.displayTitle).font(Theme.fontSM(.semibold)).lineLimit(2).truncationMode(.middle).help(job.displayTitle)
-                Text(job.name).font(Theme.fontXS()).foregroundStyle(Theme.faint).lineLimit(1).truncationMode(.middle)
-                chain
+                Text(title).font(Theme.fontSM(.semibold)).lineLimit(2).truncationMode(.middle).help(title)
+                Text(job.isImage ? URL(fileURLWithPath: job.shotPath).lastPathComponent : job.name).font(Theme.fontXS()).foregroundStyle(Theme.faint).lineLimit(1).truncationMode(.middle)
+                if job.isImage { imageChain; imageProgress } else { chain }
                 tags
             }
             .padding(.init(top: 10, leading: 12, bottom: 10, trailing: 12))
@@ -446,8 +504,8 @@ struct JobCard: View {
         .onTapGesture { app.selectJob(job) }
         .modifier(ReorderModifier(app: app, job: job))
         .contextMenu {
-            Button("Load these settings into the tab") { app.loadSettings(of: job) }
-            if job.state == .done, !q.usedSeeds(of: job.id).isEmpty { Button("Load settings with this seed") { app.loadSettings(of: job, keepSeed: true) } }
+            Button(job.isImage ? "Load these settings" : "Load these settings into the tab") { app.loadSettings(of: job) }
+            if job.state == .done, !job.isImage, !q.usedSeeds(of: job.id).isEmpty { Button("Load settings with this seed") { app.loadSettings(of: job, keepSeed: true) } }
             if job.state != .running { Button("Duplicate") { q.duplicate(job.id) } }
             if job.state == .done, let p = job.outputPath { Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: p)]) } }
             if job.state == .failed || job.state == .cancelled { Button("Show log") { NSWorkspace.shared.open(q.store.dir(job.id).appendingPathComponent("engine.log")) } }
@@ -456,6 +514,10 @@ struct JobCard: View {
     }
 
     @ViewBuilder var hoverButtons: some View {
+        if job.isImage { imageHoverButtons } else { videoHoverButtons }
+    }
+
+    @ViewBuilder var videoHoverButtons: some View {
         switch job.state {
         case .running:
             IconButton(symbol: "pause.fill", help: "Pause after this job") { q.requestPauseAfterCurrent() }
@@ -477,6 +539,67 @@ struct JobCard: View {
         }
     }
 
+    /// Image cards (QIU's): model colour square + `VOSR×4`.
+    var imageChain: some View {
+        let s = job.image?.settings
+        return HStack(spacing: 6) {
+            ModelDot(color: Color(hex: s?.model.colourHex ?? 0x5eb8ff))
+            Text(s.map(ImageUIRules.chain) ?? "").font(Theme.mono).foregroundStyle(Theme.muted)
+        }.help(s.map { "\($0.model.menuName) ×\($0.scale)" } ?? "")
+    }
+
+    @ViewBuilder var imageProgress: some View {
+        if job.state == .running, let p = progress {
+            ProgressBars(segments: [(p.fraction, Color(hex: job.image?.settings.model.colourHex ?? 0x5eb8ff))])
+        }
+    }
+
+    @ViewBuilder var imageHoverButtons: some View {
+        switch job.state {
+        case .running:
+            IconButton(symbol: "pause.fill", help: "Pause after this job") { q.requestPauseAfterCurrent() }
+            IconButton(symbol: "xmark", help: "Cancel", danger: true) { q.cancelCurrent() }
+        case .ready:
+            IconButton(symbol: "arrow.uturn.backward", help: "Load these settings") { app.loadSettings(of: job) }
+            IconButton(symbol: "plus.square.on.square", help: "Duplicate") { q.duplicate(job.id) }
+            IconButton(symbol: "trash", help: "Remove", danger: true) { app.removeJob(job.id) }
+        case .failed, .cancelled:
+            IconButton(symbol: "arrow.clockwise", help: "Retry") { q.retry(job.id) }
+            IconButton(symbol: "arrow.uturn.backward", help: "Load these settings") { app.loadSettings(of: job) }
+            IconButton(symbol: "trash", help: "Remove", danger: true) { app.removeJob(job.id) }
+        case .done:
+            IconButton(symbol: "magnifyingglass", help: "Show in Finder") {
+                if let p = job.outputPath { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: p)]) }
+            }
+            IconButton(symbol: "arrow.uturn.backward", help: "Load these settings") { app.loadSettings(of: job) }
+            IconButton(symbol: "trash", help: "Remove", danger: true) { app.removeJob(job.id) }
+        }
+    }
+
+    /// Image card tags: size and format (waiting), tile k/n (running), time and seed (done).
+    @ViewBuilder var imageTags: some View {
+        let spec = job.image
+        switch job.state {
+        case .running:
+            if let p = progress, p.total > 0 { Tag(text: "tile \(p.done)/\(p.total)", style: .acc) } else { Tag(text: "Starting…", style: .acc) }
+            if let r = app.image.remainingSeconds(of: job, progress: progress) { Tag(text: ImageUIRules.approx(r) + " left") }
+        case .ready:
+            if let spec {
+                let s = spec.settings.validScale
+                Tag(text: "\(spec.probe.width * s)×\(spec.probe.height * s)", mono: true)
+                if spec.settings.format != .png { Tag(text: spec.settings.format == .tiff16 ? "TIFF 16-bit" : spec.settings.format.label) }
+            }
+        case .failed:
+            Text(failureText).font(Theme.fontXS()).foregroundStyle(Theme.down).lineLimit(3).fixedSize(horizontal: false, vertical: true).help(job.error ?? "")
+        case .cancelled:
+            Tag(text: "Cancelled")
+        case .done:
+            let t = job.imageTags
+            Tag(text: "done" + (t.map { " · " + Estimate.format($0.seconds) } ?? ""), style: .live)
+            if let seed = t?.seed { Tag(text: "seed \(seed)") }
+        }
+    }
+
     var chain: some View {
         let parts = ChainSummary.parts(job.pipeline)
         var t = Text("")
@@ -490,6 +613,10 @@ struct JobCard: View {
     }
 
     @ViewBuilder var tags: some View {
+        if job.isImage { FlowTags { imageTags } } else { videoTags }
+    }
+
+    @ViewBuilder var videoTags: some View {
         FlowTags {
             switch job.state {
             case .running:
@@ -639,9 +766,16 @@ struct StatusBarView: View {
             }
             .buttonStyle(.plain).foregroundStyle(Theme.accent)
             Text("·")
-            Text("Data \(app.queue.paths.home.path) · \(Int(app.scratchFreeGB)) GB free")
+            if app.mode == .image {
+                Text(app.image.settings.folder == .nextToSource ? "Output next to source" : "Output → \({ if case .custom(let p) = app.image.settings.folder { return p.isEmpty ? "—" : p }; return "" }())")
+                Text("·")
+                Text("\(Int(app.scratchFreeGB)) GB free")
+            } else {
+                Text("Data \(app.queue.paths.home.path) · \(Int(app.scratchFreeGB)) GB free")
+            }
             Spacer()
-            if let m = app.queue.lastMessage { Tag(text: m, style: .warn) }
+            if let m = app.image.message, app.mode == .image { Tag(text: m, style: .warn) }
+            else if let m = app.queue.lastMessage { Tag(text: m, style: .warn) }
         }
         .font(Theme.fontXS()).foregroundStyle(Theme.faint).lineLimit(1)
         .padding(.horizontal, Theme.s3).frame(height: 34)

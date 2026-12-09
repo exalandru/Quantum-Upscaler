@@ -6,7 +6,7 @@ import AppKit
 final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The warm MLX preview engine must not outlive the app.
     func applicationWillTerminate(_ notification: Notification) {
-        MainActor.assumeIsolated { AppModel.shared.mlxServer.stop() }
+        MainActor.assumeIsolated { AppModel.shared.mlxServer.stop(); AppModel.shared.image.renderer.stopForGPU() }
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -31,7 +31,9 @@ struct QVUApp: App {
                 Button("Open…") { model.openPanel() }.keyboardShortcut("o")
             }
             CommandGroup(replacing: .saveItem) {
-                Button("Close Tab") { model.closeTab() }.keyboardShortcut("w").disabled(model.tab == nil)
+                Button(model.mode == .image ? "Close Image" : "Close Tab") {
+                    if model.mode == .image { if let id = model.image.currentID { model.image.close(id) } } else { model.closeTab() }
+                }.keyboardShortcut("w").disabled(model.mode == .image ? model.image.current == nil : model.tab == nil)
             }
         }
     }

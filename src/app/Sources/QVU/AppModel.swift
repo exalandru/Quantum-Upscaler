@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import AVFoundation
+import ImageIO
 import UserNotifications
 import QVUCore
 import QuantumModels
@@ -17,6 +18,21 @@ enum ThumbCache {
         cache[url.path] = img
         return img
     }
+
+    /// A picture decoded with ImageIO at a bounded size (strip thumbnails, the viewer's pictures, the navigator), cached per size.
+    static func image(_ url: URL?, maxPixel: Int) -> NSImage? {
+        guard let url else { return nil }
+        let key = "\(url.path)|\(maxPixel)"
+        if let c = cache[key] { return c }
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+                                                                    kCGImageSourceThumbnailMaxPixelSize: maxPixel, kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
+        else { return nil }
+        let img = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+        if cache.count > 200 { cache.removeAll() }
+        cache[key] = img
+        return img
+    }
 }
 
 @MainActor
@@ -26,6 +42,10 @@ final class AppModel: JobNotifier {
     let queue: QueueController
     let tabs: TabsModel
     let lane: PreviewLane
+    /// Image mode: its open images, settings, viewer state and preview-region renderer.
+    let image: ImageSession
+    /// The window shows Video (v8) or Image; each mode keeps its own files and selection.
+    var mode: AppMode = .video
     let player = PlayerController()
     /// Warm MLX engine of the preview lane; stopped when the queue needs the GPU, after 5 min idle and on quit.
     let mlxServer: MLXServer
@@ -78,7 +98,10 @@ final class AppModel: JobNotifier {
         var cfg = MLXServer.Config(executable: paths.mlxEngine, logURL: paths.previewsDir.appendingPathComponent("mlx-server.log"))
         let server = MLXServer(config: cfg)
         self.mlxServer = server
-        queue.willUseGPU = { [server] in server.stop() }
+        // Both warm preview engines (video and image) leave the GPU to a queue job.
+        let imageRenderer = ImagePreviewRenderer(paths: paths, models: queue.models)
+        queue.willUseGPU = { [server, imageRenderer] in server.stop(); imageRenderer.stopForGPU() }
+        self.image = ImageSession(queue: queue, renderer: imageRenderer)
         self.tabs = TabsModel(file: paths.tabsFile, thumbsDir: paths.thumbsDir, probe: { try MediaProbe.probe($0) })
         self.lane = PreviewLane()
         queue.notifier = self
@@ -94,7 +117,10 @@ final class AppModel: JobNotifier {
         let renderer = PreviewRenderer(paths: paths, server: server, models: queue.models)
         lane.use(renderer)
         // Removing or switching a model in the Models sheet: the warm engine lets go of it first (its lease ends), then GC runs.
-        queue.models.models.willRelease = { [renderer] ids in await renderer.releaseWarm(ifHolding: ids) }
+        queue.models.models.willRelease = { [renderer, imageRenderer] ids in
+            await renderer.releaseWarm(ifHolding: ids)
+            await imageRenderer.releaseWarm(ifHolding: ids)
+        }
         lane.gpuBusy = { [weak queue] in MainActor.assumeIsolated { queue?.running ?? false } }
         lane.onResult = { [weak self] r in MainActor.assumeIsolated { self?.previewArrived(r) } }
 
@@ -156,16 +182,25 @@ final class AppModel: JobNotifier {
     }
 
     // MARK: tabs
+    /// Open / drop / Finder: videos become tabs in Video, images (also .jp2 / .j2k) go to the strip of Image. The window switches to the
+    /// mode of the first file that opened, and a toast says what opened where.
     func openFiles(_ urls: [URL]) {
-        for u in urls where ["mov", "mp4", "m4v"].contains(u.pathExtension.lowercased()) {
-            do { _ = try tabs.open(u) } catch { queue.lastMessage = error.localizedDescription }
+        let r = FileRouting.route(urls)
+        var videos = 0
+        for u in r.videos {
+            do { _ = try tabs.open(u); videos += 1 } catch { queue.lastMessage = error.localizedDescription }
         }
+        let images = image.open(r.images).count
+        if let k = r.firstKind, (k == .video ? videos : images) > 0 { mode = k == .video ? .video : .image }
+        else if videos > 0 { mode = .video } else if images > 0 { mode = .image }
+        if videos + images == 0, !r.ignored.isEmpty { queue.lastMessage = "Not a video or image: " + r.ignored.map(\.lastPathComponent).joined(separator: ", ") }
+        if let t = FileRouting.toast(videos: videos, images: images, videoTabs: tabs.tabs.count - videos, imagesOpen: image.images.count - images) { showToast(t) }
     }
 
     func openPanel() {
         let p = NSOpenPanel()
         p.allowsMultipleSelection = true; p.canChooseDirectories = false
-        p.allowedContentTypes = [.movie, .mpeg4Movie, .quickTimeMovie]
+        p.allowedContentTypes = [.movie, .mpeg4Movie, .quickTimeMovie, .image]
         p.prompt = "Open"
         if p.runModal() == .OK { openFiles(p.urls) }
     }
@@ -241,6 +276,13 @@ final class AppModel: JobNotifier {
 
     func closeModels() { showModels = false }
 
+    /// The sheet for the model an image setting needs ("Install <model>…" on the model card): its row is focused.
+    func openModels(forImage s: ImageJobSettings) {
+        let ids = s.modelIds
+        let row = models.rows.first { r in ids.contains { r.modelIds.contains($0) } }
+        openModels(focus: row.map { ModelsFocus(target: $0.id, reason: "Image mode: \(ImageUIRules.installName(s)) is not installed.") })
+    }
+
     /// The sheet for a SeedVR2 model from a stage card: the row is focused and the stage's precision selected.
     func openModels(forSeedVR2 model: SeedModel, precision: SeedPrecision?) {
         let rowId = StoreModels.seedvr2(model)
@@ -298,6 +340,12 @@ final class AppModel: JobNotifier {
         showToast("Added to render queue")
     }
 
+    /// Image mode 'Add to render queue': one job per selected image.
+    func addImagesToQueue() {
+        let jobs = image.addToQueue()
+        if !jobs.isEmpty { showToast(jobs.count > 1 ? "\(jobs.count) jobs added to the render queue" : "Added to render queue") }
+    }
+
     func showToast(_ text: String) {
         toast = text
         toastTask?.cancel()
@@ -309,12 +357,21 @@ final class AppModel: JobNotifier {
 
     /// 'Load these settings into the tab' (also opens the file's tab when it was closed).
     func loadSettings(of job: Job, keepSeed: Bool = false) {
+        if job.isImage { selectJob(job); image.load(job: job); return }
+        mode = .video
         tabs.loadSettings(of: job, fixedSeeds: keepSeed ? queue.usedSeeds(of: job.id) : [:])
         selectedJobID = job.id
     }
 
+    /// Clicking a card selects it, switches the window to its mode and makes its file current there.
     func selectJob(_ job: Job) {
         selectedJobID = job.id
+        if job.isImage {
+            mode = .image
+            image.open([URL(fileURLWithPath: job.shotPath)])
+            return
+        }
+        mode = .video
         if let t = tabs.tab(forPath: job.shotPath) { tabs.activate(t.id) }
     }
 

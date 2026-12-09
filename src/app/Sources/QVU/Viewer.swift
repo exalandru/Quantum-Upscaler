@@ -302,13 +302,7 @@ struct ViewerView: View {
                         .frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, 18)
                 }
                 zoomCluster
-                if let t = app.toast {
-                    Text(t).font(Theme.fontSM()).foregroundStyle(Theme.live)
-                        .padding(.horizontal, 14).padding(.vertical, 7)
-                        .background(RoundedRectangle(cornerRadius: Theme.radius).fill(.ultraThinMaterial).overlay(RoundedRectangle(cornerRadius: Theme.radius).fill(Theme.liveTint)))
-                        .frame(maxHeight: .infinity, alignment: .top).padding(.top, 14)
-                        .transition(.opacity).allowsHitTesting(false)
-                }
+                if let t = app.toast { ToastBadge(text: t) }
             }
             .animation(.easeOut(duration: 0.2), value: app.toast)
             .clipShape(RoundedRectangle(cornerRadius: Theme.radiusXl))
@@ -427,6 +421,18 @@ struct ViewerView: View {
         .padding(.horizontal, Theme.s3).padding(.top, Theme.s2).padding(.bottom, Theme.s3)
         .background(RoundedRectangle(cornerRadius: Theme.radiusLg).fill(Theme.panel))
         .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).stroke(Theme.lineSoft, lineWidth: 1))
+    }
+}
+
+/// The green toast at the top of the stage ('Added to render queue', 'Opened …').
+struct ToastBadge: View {
+    let text: String
+    var body: some View {
+        Text(text).font(Theme.fontSM()).foregroundStyle(Theme.live)
+            .padding(.horizontal, 14).padding(.vertical, 7)
+            .background(RoundedRectangle(cornerRadius: Theme.radius).fill(.ultraThinMaterial).overlay(RoundedRectangle(cornerRadius: Theme.radius).fill(Theme.liveTint)))
+            .frame(maxHeight: .infinity, alignment: .top).padding(.top, 14)
+            .transition(.opacity).allowsHitTesting(false)
     }
 }
 

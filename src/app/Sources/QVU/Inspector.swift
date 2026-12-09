@@ -215,10 +215,7 @@ struct StageCard: View {
             }
             .padding(.init(top: 0, leading: 16, bottom: 14, trailing: 14))
         }
-        .background(RoundedRectangle(cornerRadius: Theme.radiusLg).fill(Theme.sunken))
-        .overlay(Rectangle().fill(color).frame(width: 3), alignment: .leading)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.radiusLg))
-        .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).stroke(Theme.lineSoft, lineWidth: 1))
+        .colourBarCard(color)
         .overlay(targeted ? Rectangle().fill(Theme.accent).frame(height: 2).frame(maxHeight: .infinity, alignment: .top) : nil)
         .opacity(stage.enabled ? 1 : 0.5)
         .dropDestination(for: String.self) { items, _ in
@@ -372,27 +369,12 @@ struct StageCard: View {
         let est = job.autoEstimates?["\(index + 1)"]
         row("Settings") { SegmentedPill(options: HoneMode.allCases, label: { $0.label }, selection: bind(\.hone.mode), height: 30, fontSize: 12) }
         scaleRows
-        ForEach([("Noise", \HoneParams.noise, "noise"), ("Details", \HoneParams.details, "details"), ("Sharpen", \HoneParams.sharpen, "sharpen")], id: \.0) { item in
-            let auto = p.mode == .auto
-            let shown: Double = auto ? (est?[item.2] ?? 0) : p[keyPath: item.1]
-            sliderRow(item.0, value: Binding(get: { shown }, set: { v in update { $0.hone[keyPath: item.1] = v } }), range: -1...1,
-                      text: (auto ? (est == nil ? "auto" : "auto ") : "") + (auto && est == nil ? "" : String(format: "%.2f", shown)), auto: auto)
-        }
+        HoneSliders(params: bind(\.hone), labelWidth: 104, estimates: est)
         row("Stabilisation") {
             QVUSwitch(isOn: bind(\.hone.stabilise))
                 .help("Temporal stabilisation of the finished Hone frames (fine band, ±4 frames): Hone works frame by frame, and its detail / sharpen otherwise bring back the shimmer the SeedVR2 stabilisation removed. Grain is added after it.")
         }
-        DisclosureGroup(isExpanded: $advancedOpen) {
-            VStack(alignment: .leading, spacing: 12) {
-                sliderRow("Grain", value: Binding(get: { p.grain * 100 }, set: { v in update { $0.hone.grain = v / 100 } }), range: 0...10, text: String(format: "%.2f", p.grain))
-                row("Grain size") {
-                    SegmentedPill(options: [0.8, 1.5, 2.5], label: { $0 == 0.8 ? "Fine" : ($0 == 1.5 ? "Medium" : "Coarse") },
-                                  selection: Binding(get: { [0.8, 1.5, 2.5].min(by: { abs($0 - p.grainSize) < abs($1 - p.grainSize) })! }, set: { v in update { $0.hone.grainSize = v } }), height: 30, fontSize: 12)
-                }
-                sliderRow("Recover original", value: Binding(get: { p.recover * 100 }, set: { v in update { $0.hone.recover = v / 100 } }), range: 0...100, text: String(format: "%.0f", p.recover * 100))
-            }.padding(.top, 10)
-        } label: { Text("Grain & original detail").font(Theme.fontSM()).foregroundStyle(Theme.muted) }
-        .tint(Theme.faint)
+        HoneGrainDisclosure(params: bind(\.hone), labelWidth: 104, isExpanded: $advancedOpen)
     }
 
     // MARK: Hone scale: standard sizes of the input's aspect + factors + Custom
@@ -455,19 +437,52 @@ struct StageCard: View {
         Binding(get: { stage[keyPath: kp] }, set: { v in update { $0[keyPath: kp] = v } })
     }
 
-    func row<C: View>(_ label: String, @ViewBuilder _ content: () -> C) -> some View {
-        HStack(alignment: .center, spacing: 10) {
-            Text(label).font(Theme.fontSM()).foregroundStyle(Theme.muted).frame(width: 104, alignment: .leading)
-            content().frame(maxWidth: .infinity, alignment: .leading)
-        }
+    func row<C: View>(_ label: String, @ViewBuilder _ content: @escaping () -> C) -> some View {
+        FormRow(label: label, labelWidth: 104, content: content)
     }
 
     func sliderRow(_ label: String, value: Binding<Double>, range: ClosedRange<Double>, text: String, auto: Bool = false) -> some View {
-        row(label) {
-            HStack(spacing: 8) {
-                Slider(value: value, in: range).tint(auto ? Theme.faint : Theme.accent).disabled(auto).opacity(auto ? 0.55 : 1)
-                Text(text).font(Theme.mono).foregroundStyle(auto ? Theme.faint : Theme.muted).frame(width: 84, alignment: .trailing).lineLimit(1)
-            }
+        SliderRow(label: label, labelWidth: 104, value: value, range: range, text: text, auto: auto)
+    }
+}
+
+// MARK: - Hone controls shared by the video stage card and the image model card
+
+/// Noise / Details / Sharpen. In Auto the sliders show the estimate (video: measured by the last run) and are disabled.
+struct HoneSliders: View {
+    @Binding var params: HoneParams
+    var labelWidth: CGFloat = 72
+    var estimates: [String: Double]? = nil
+    /// Image mode: in Auto the sliders rest at the stored values (the mockup); video rests at 0 until a run measured an estimate.
+    var autoRestsAtValue = false
+    var body: some View {
+        ForEach([("Noise", \HoneParams.noise, "noise"), ("Details", \HoneParams.details, "details"), ("Sharpen", \HoneParams.sharpen, "sharpen")], id: \.0) { item in
+            let auto = params.mode == .auto
+            let shown: Double = auto ? (estimates?[item.2] ?? (autoRestsAtValue ? params[keyPath: item.1] : 0)) : params[keyPath: item.1]
+            let hasEstimate = estimates != nil
+            SliderRow(label: item.0, labelWidth: labelWidth, value: Binding(get: { shown }, set: { params[keyPath: item.1] = $0 }), range: -1...1,
+                      text: autoRestsAtValue ? String(format: "%.2f", shown) : (hasEstimate || !auto ? (auto ? "auto " : "") + String(format: "%.2f", shown) : "auto"), auto: auto)
         }
+    }
+}
+
+/// "Grain & original detail": Grain, Grain size, Recover original.
+struct HoneGrainDisclosure: View {
+    @Binding var params: HoneParams
+    var labelWidth: CGFloat = 72
+    @Binding var isExpanded: Bool
+    var body: some View {
+        let p = params
+        DisclosureGroup(isExpanded: $isExpanded) {
+            VStack(alignment: .leading, spacing: 12) {
+                SliderRow(label: "Grain", labelWidth: labelWidth, value: Binding(get: { p.grain * 100 }, set: { params.grain = $0 / 100 }), range: 0...10, text: String(format: "%.2f", p.grain))
+                FormRow(label: "Grain size", labelWidth: labelWidth) {
+                    SegmentedPill(options: [0.8, 1.5, 2.5], label: { $0 == 0.8 ? "Fine" : ($0 == 1.5 ? "Medium" : "Coarse") },
+                                  selection: Binding(get: { [0.8, 1.5, 2.5].min(by: { abs($0 - p.grainSize) < abs($1 - p.grainSize) })! }, set: { params.grainSize = $0 }), height: 30, fontSize: 12)
+                }
+                SliderRow(label: "Recover original", labelWidth: labelWidth, value: Binding(get: { p.recover * 100 }, set: { params.recover = $0 / 100 }), range: 0...100, text: String(format: "%.0f", p.recover * 100))
+            }.padding(.top, 10)
+        } label: { Text("Grain & original detail").font(Theme.fontSM()).foregroundStyle(Theme.muted) }
+        .tint(Theme.faint)
     }
 }

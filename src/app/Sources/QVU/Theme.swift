@@ -36,6 +36,9 @@ enum Theme {
     static let s1: CGFloat = 6, s2: CGFloat = 10, s3: CGFloat = 16, s4: CGFloat = 24, s5: CGFloat = 36
     static let radius: CGFloat = 8, radiusLg: CGFloat = 12, radiusXl: CGFloat = 18
     static let controlH: CGFloat = 32
+    /// Size system (UI-DIRECTION): L 32 = every button / field / select / segmented, S 28 = overlays on pictures, tag 22, primary 40.
+    static let sizeL: CGFloat = 32, sizeS: CGFloat = 28, sizeTag: CGFloat = 22, sizePrimary: CGFloat = 40
+    static let overlayFill = Color(hex: 0x0d1117, opacity: 0.78)
 
     static func fontXS(_ w: Font.Weight = .regular) -> Font { .system(size: 12, weight: w) }
     static func fontSM(_ w: Font.Weight = .regular) -> Font { .system(size: 13, weight: w) }
@@ -166,25 +169,36 @@ struct SegmentedPill<T: Hashable>: View {
     @Binding var selection: T
     var height: CGFloat = Theme.controlH
     var fontSize: CGFloat = 13
+    /// Side padding of an option (nil = 11, or 9 for the small font); the image Output box uses 7 so five formats fit.
+    var hPad: CGFloat? = nil
+    /// Fill the form cell (options stay left-aligned) instead of hugging the options.
+    var stretch = false
+    /// Disabled options are dimmed and do nothing; `help` is their tooltip.
+    var isEnabled: (T) -> Bool = { _ in true }
+    var help: (T) -> String? = { _ in nil }
     var body: some View {
         HStack(spacing: 0) {
             ForEach(options, id: \.self) { o in
-                Button { selection = o } label: {
+                let on = isEnabled(o)
+                Button { if on { selection = o } } label: {
                     Text(label(o)).font(.system(size: fontSize)).lineLimit(1)
-                        .foregroundStyle(selection == o ? Theme.text : Theme.muted)
-                        .padding(.horizontal, fontSize < 13 ? 9 : 11)
+                        .foregroundStyle(selection == o ? Theme.text : (on ? Theme.muted : Theme.faint))
+                        .padding(.horizontal, hPad ?? (fontSize < 13 ? 9 : 11))
                         .frame(maxHeight: .infinity)
                         .background(RoundedRectangle(cornerRadius: 6).fill(selection == o ? Theme.raised : .clear)
                             .shadow(color: selection == o ? .black.opacity(0.4) : .clear, radius: 1, y: 1))
+                        .opacity(on ? 1 : 0.45)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).allowsHitTesting(true)
+                .help(help(o) ?? "")
             }
         }
         .padding(2)
+        .frame(maxWidth: stretch ? .infinity : nil, alignment: .leading)
         .frame(height: height)
         .background(RoundedRectangle(cornerRadius: Theme.radius).fill(Theme.sunken))
         .overlay(RoundedRectangle(cornerRadius: Theme.radius).stroke(Theme.line, lineWidth: 1))
-        .fixedSize()
+        .fixedSize(horizontal: !stretch, vertical: false)
     }
 }
 
@@ -239,4 +253,66 @@ struct ProgressBars: View {
         }
         .frame(height: 4)
     }
+}
+
+/// A form row: muted label (104 pt in the video stage cards, 72 pt in the image model card) + control.
+struct FormRow<Content: View>: View {
+    let label: String
+    var labelWidth: CGFloat = 72
+    var alignTop = false
+    @ViewBuilder let content: () -> Content
+    var body: some View {
+        HStack(alignment: alignTop ? .top : .center, spacing: 10) {
+            Text(label).font(Theme.fontSM()).foregroundStyle(Theme.muted).frame(width: labelWidth, alignment: .leading)
+            content().frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+/// Slider + mono value; `auto` greys it out (Hone's Auto mode).
+struct SliderRow: View {
+    let label: String
+    var labelWidth: CGFloat = 72
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    let text: String
+    var auto = false
+    var body: some View {
+        FormRow(label: label, labelWidth: labelWidth) {
+            HStack(spacing: 8) {
+                Slider(value: $value, in: range).tint(auto ? Theme.faint : Theme.accent).disabled(auto).opacity(auto ? 0.55 : 1)
+                Text(text).font(Theme.mono).foregroundStyle(auto ? Theme.faint : Theme.muted).frame(width: 84, alignment: .trailing).lineLimit(1)
+            }
+        }
+    }
+}
+
+/// The small coloured square before a model name.
+struct ModelDot: View {
+    let color: Color
+    var body: some View { RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 8, height: 8) }
+}
+
+extension View {
+    /// A sunken card with the 3 pt colour bar on its left edge (video stage cards, the image model card). `clip: false` lets a popup
+    /// (the model menu) hang over the card's edge.
+    @ViewBuilder func colourBarCard(_ color: Color, clip: Bool = true) -> some View {
+        if clip {
+            self.background(RoundedRectangle(cornerRadius: Theme.radiusLg).fill(Theme.sunken))
+                .overlay(Rectangle().fill(color).frame(width: 3), alignment: .leading)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.radiusLg))
+                .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).stroke(Theme.lineSoft, lineWidth: 1))
+        } else {
+            self.background(RoundedRectangle(cornerRadius: Theme.radiusLg).fill(Theme.sunken))
+                .overlay(alignment: .leading) { UnevenRoundedRectangle(topLeadingRadius: Theme.radiusLg, bottomLeadingRadius: Theme.radiusLg).fill(color).frame(width: 3) }
+                .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).stroke(Theme.lineSoft, lineWidth: 1))
+        }
+    }
+    /// CSS `line-height: 1.4` for a text of `size` pt (SwiftUI's natural line box is shorter).
+    func cssLine(_ size: CGFloat) -> some View { frame(minHeight: (size * 1.4).rounded(), alignment: .leading) }
+}
+
+extension String {
+    /// CSS `word-break: break-all`: a zero-width space between characters so a long file name wraps anywhere.
+    var breakAnywhere: String { map(String.init).joined(separator: "\u{200B}") }
 }
