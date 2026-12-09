@@ -9,7 +9,7 @@ import XCTest
 /// Both tests are CPU only: a tiny file, no model, no GPU.
 final class SafetensorsIOTests: MLXTestCase {
     func testLoadsAnExtensionlessBlobWithTheSameValues() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("qvu-safetensors-\(UUID().uuidString)")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("qu-safetensors-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
 
@@ -57,7 +57,7 @@ final class SafetensorsIOTests: MLXTestCase {
             }
         }
         // the walk must cover the image targets too (DRCT / VOSR / Imaging / ImageStages), not only SeedVR2MLX
-        XCTAssertTrue(targets.isSuperset(of: ["SeedVR2MLX", "DRCTMLX", "VOSRMLX", "Imaging", "ImageStages", "QVUStages", "QVUEngine"]),
+        XCTAssertTrue(targets.isSuperset(of: ["SeedVR2MLX", "DRCTMLX", "VOSRMLX", "Imaging", "ImageStages", "QUStages", "QUEngine"]),
                       "scanned targets: \(targets.sorted())")
         XCTAssertGreaterThan(scanned, 10, "the source walk found no files under \(sources.path)")
         XCTAssertEqual(offenders, [], "extension-bound loaders in engine sources")

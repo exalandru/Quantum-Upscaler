@@ -13,8 +13,8 @@ enum Paths {
         let f = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures/keys/\(arch).txt")
         return Set(try String(contentsOf: f, encoding: .utf8).split(separator: "\n").map(String.init))
     }
-    /// The text embedding QVU bundles (src/app/Sources/QVUCore/Resources).
-    static let textPos = repo.appendingPathComponent("src/app/Sources/QVUCore/Resources/text_pos.safetensors")
+    /// The text embedding Upscaler bundles (src/app/Sources/QUCore/Resources).
+    static let textPos = repo.appendingPathComponent("src/app/Sources/QUCore/Resources/text_pos.safetensors")
 
     // MARK: dev store
 
@@ -51,10 +51,10 @@ enum Paths {
         return nil
     }
 
-    /// The VAE of the first installed SeedVR2 model (same order as `installedSeedParams`); `$QVU_VAE` overrides.
+    /// The VAE of the first installed SeedVR2 model (same order as `installedSeedParams`); `$QU_VAE` overrides.
     /// nil when no SeedVR2 model is installed in the dev store.
     static var vae: URL? {
-        if let v = ProcessInfo.processInfo.environment["QVU_VAE"] { return URL(fileURLWithPath: v) }
+        if let v = ProcessInfo.processInfo.environment["QU_VAE"] { return URL(fileURLWithPath: v) }
         for (modelId, _) in seedModels {
             for q in seedVariants { if let v = installedVAE(modelId: modelId, variant: q) { return v } }
         }
@@ -66,7 +66,7 @@ enum Paths {
         return v
     }
 
-    static let goldens = ProcessInfo.processInfo.environment["QVU_GOLDENS"] ?? "$QUANTUM_DEV_DATA/QVU/goldens"
+    static let goldens = ProcessInfo.processInfo.environment["QU_GOLDENS"] ?? "$QUANTUM_DEV_DATA/QU/goldens"
     static func golden(_ case_: String, _ file: String) throws -> URL {
         let u = URL(fileURLWithPath: "\(goldens)/\(case_)/\(file)")
         try XCTSkipUnless(FileManager.default.fileExists(atPath: u.path), "golden missing: \(u.path) (run tools/goldens/capture_all.sh)")

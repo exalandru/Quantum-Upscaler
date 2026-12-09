@@ -78,9 +78,9 @@ public enum MediaIO {
         guard FileManager.default.fileExists(atPath: path) else { throw EngineError("\(name): file not found") }
         let tracks: [AVAssetTrack]
         do { tracks = try await asset.loadTracks(withMediaType: .video) }
-        catch { throw EngineError("QVU cannot open \(name): macOS (AVFoundation) does not support this file (\(error.localizedDescription)). Convert it to ProRes, H.264 or HEVC in a .mov / .mp4 first.") }
+        catch { throw EngineError("Upscaler cannot open \(name): macOS (AVFoundation) does not support this file (\(error.localizedDescription)). Convert it to ProRes, H.264 or HEVC in a .mov / .mp4 first.") }
         for t in tracks where (try? await t.load(.isDecodable)) == true { return t }
-        throw EngineError("QVU cannot read \(name): it has no video track that macOS (AVFoundation) can decode. Convert it to ProRes, H.264 or HEVC in a .mov / .mp4 first.")
+        throw EngineError("Upscaler cannot read \(name): it has no video track that macOS (AVFoundation) can decode. Convert it to ProRes, H.264 or HEVC in a .mov / .mp4 first.")
     }
 
     // ------------------------------------------------------------------------------------------------------------ probe

@@ -71,7 +71,7 @@ final class DiTBlock {
         adaVid = try ada(sv); adaTxt = isShared ? adaVid : try ada(st)
         func lin(_ name: String, _ o: Int, _ i: Int, bias: Bool) throws -> DLinear {
             let b = bias ? try ws.take("\(name).bias", shape: [o]).asType(dtype) : nil
-            if ws.has("\(name).scales") {          // converted checkpoint (`qvu-engine convert`): packed weight + scales + biases
+            if ws.has("\(name).scales") {          // converted checkpoint (`qu-engine convert`): packed weight + scales + biases
                 let packed = try ws.take("\(name).weight")
                 let l = DLinear(weight: packed, bias: b)
                 l.scales = try ws.take("\(name).scales").asType(dtype)

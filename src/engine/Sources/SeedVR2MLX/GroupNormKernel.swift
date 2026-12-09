@@ -12,7 +12,7 @@ enum GroupNormKernels {
     // of one (frame, group). Sums are taken relative to the first element of the (frame, group) so that
     // E[x^2] - E[x]^2 does not cancel catastrophically.
     static let stats = MLXFast.metalKernel(
-        name: "qvu_gn_stats",
+        name: "qu_gn_stats",
         inputNames: ["x", "dims"],           // dims = [HW, C, G, PCH]
         outputNames: ["out"],
         source: """
@@ -54,7 +54,7 @@ enum GroupNormKernels {
 
     // Apply: grid (HW * C, T), one element per thread.
     static let apply = MLXFast.metalKernel(
-        name: "qvu_gn_apply",
+        name: "qu_gn_apply",
         inputNames: ["x", "mean_rstd", "w", "b", "dims"],     // dims = [HW, C, G]
         outputNames: ["out"],
         source: """

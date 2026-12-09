@@ -154,7 +154,7 @@ public final class SeedVR2VAE {
             // Blocks 0-1 resnets at <= 1/4 resolution run per slice; everything from the second upsampler
             // on (the full-resolution tail) runs one output frame at a time.
             func trace(_ what: String) {
-                if ProcessInfo.processInfo.environment["QVU_TRACE"] != nil { eval(h); print("  [trace] \(what): active \(Memory.activeMemory / 1_000_000) MB peak \(Memory.peakMemory / 1_000_000) MB") }
+                if ProcessInfo.processInfo.environment["QU_TRACE"] != nil { eval(h); print("  [trace] \(what): active \(Memory.activeMemory / 1_000_000) MB peak \(Memory.peakMemory / 1_000_000) MB") }
             }
             trace("after mid")
             h = upBlocks[0](h, state)
@@ -171,7 +171,7 @@ public final class SeedVR2VAE {
                     let st: MemoryState = first ? .initializing : .active
                     first = false
                     var y = up1.conv!(ex[0..., k ..< (k + 1)], st)
-                    if ProcessInfo.processInfo.environment["QVU_TRACE"] != nil && outs.count < 2 { eval(y); print("  [trace] frame \(outs.count) after up1.conv: active \(Memory.activeMemory / 1_000_000) MB peak \(Memory.peakMemory / 1_000_000) MB") }
+                    if ProcessInfo.processInfo.environment["QU_TRACE"] != nil && outs.count < 2 { eval(y); print("  [trace] frame \(outs.count) after up1.conv: active \(Memory.activeMemory / 1_000_000) MB peak \(Memory.peakMemory / 1_000_000) MB") }
                     for b in upBlocks.dropFirst(2) { y = b(y, st) }
                     y = decNormOut(y, silu: true)
                     y = decConvOut(y, st)

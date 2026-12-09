@@ -1,8 +1,8 @@
 # Hone 1.0 — Technical Specs
 
-Hone 1.0 is the fast finishing stage of the QVU chain (internal kind `hone`, legacy `proteus`, chain token `H4K`). The *Fast* preset is Hone only; *Balanced* is SeedVR2 3B + Hone; *Detail* is SeedVR2 7B sharp + Hone; *Detail Stable* is *Detail* with SeedVR2's temporal stabiliser on. Hone finishes to the exact target size.
+Hone 1.0 is the fast finishing stage of the Upscaler chain (internal kind `hone`, legacy `proteus`, chain token `H4K`). The *Fast* preset is Hone only; *Balanced* is SeedVR2 3B + Hone; *Detail* is SeedVR2 7B sharp + Hone; *Detail Stable* is *Detail* with SeedVR2's temporal stabiliser on. Hone finishes to the exact target size.
 
-Sources: `src/engine/Sources/QVUStages/HoneNet.swift`, `HoneMath.swift`, `Stages.swift` (HoneStage), `src/app/Sources/QVUCore/Models.swift` (HoneParams / HoneScale / HoneMode), `src/app/Sources/QVUCore/ModelCatalogue.swift`, `src/engine/MODEL-FORMAT.md`.
+Sources: `src/engine/Sources/QUStages/HoneNet.swift`, `HoneMath.swift`, `Stages.swift` (HoneStage), `src/app/Sources/QUCore/Models.swift` (HoneParams / HoneScale / HoneMode), `src/app/Sources/QUCore/ModelCatalogue.swift`, `src/engine/MODEL-FORMAT.md`.
 
 ## What it is
 
@@ -16,7 +16,7 @@ Sources: `src/engine/Sources/QVUStages/HoneNet.swift`, `HoneMath.swift`, `Stages
 ~5 MB total. Installed by the app by itself the first time a Hone step runs (render queue or Preview frame); the app verifies every file against the manifest before a run.
 
 - Licence: BSD-3-Clause (Xintao Wang), MLX conversion by mlx-community.
-- Engine: native Swift (QVUStages), MLX (Metal), fp16 on Apple Silicon. No third-party media tool.
+- Engine: native Swift (QUStages), MLX (Metal), fp16 on Apple Silicon. No third-party media tool.
 - Port of the former Python worker's `hone` module, frozen goldens (`goldens/hone`).
 
 ## Network architecture — SRVGGNetCompact (x4)
@@ -68,7 +68,7 @@ Weights layout: conv weights in MLX layout `[out, 3, 3, in]` (the file's layout)
 
 ## Performance / memory
 
-Measured (480p → 4K, 24 frames): ~100 MB per 4K float temporary; 0.22 s/frame with 8 GB Metal cache (6.2 GB footprint), 0.29 s/frame with 1 GB. `QVU_HONE_CACHE_GB` overrides the cache limit. Grain: ~8 M CPU draws per 4K frame, prefetched in the background for the next frame (`NumpyRNG`).
+Measured (480p → 4K, 24 frames): ~100 MB per 4K float temporary; 0.22 s/frame with 8 GB Metal cache (6.2 GB footprint), 0.29 s/frame with 1 GB. `QU_HONE_CACHE_GB` overrides the cache limit. Grain: ~8 M CPU draws per 4K frame, prefetched in the background for the next frame (`NumpyRNG`).
 
 ## Architecture diagram
 

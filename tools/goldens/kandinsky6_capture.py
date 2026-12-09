@@ -3,15 +3,15 @@
 
 Pinned reference (asserted at start-up):
   diffusers  12d5c7a53a7c7673c07f834d7f4149973fe94455  (Kandinsky6SRPipeline)
-  weights    8e0e442f31ddb946d5249da15f4d4ab1eff3bbb4  ($QUANTUM_DEV_DATA/QVU/spike-kandinsky/model)
+  weights    8e0e442f31ddb946d5249da15f4d4ab1eff3bbb4  ($QUANTUM_DEV_DATA/QU/spike-kandinsky/model)
 
 Runs on CPU in float32 with a fixed thread count and deterministic algorithms, hooks the pipeline from the outside
 (no diffusers file is edited) and writes safetensors per case to <out>/<case>/ (+ meta.json, manifest.json).
 
 Regenerate (one process per case, peak memory is per case):
-  PY=$QUANTUM_DEV_DATA/QVU/spike-kandinsky/.venv/bin/python
+  PY=$QUANTUM_DEV_DATA/QU/spike-kandinsky/.venv/bin/python
   for c in x2_17f x4_9f x2.25_9f; do
-    $PY tools/goldens/kandinsky6_capture.py --case $c --out $QUANTUM_DEV_DATA/QVU/goldens/kandinsky6
+    $PY tools/goldens/kandinsky6_capture.py --case $c --out $QUANTUM_DEV_DATA/QU/goldens/kandinsky6
   done
 Determinism witness:
   $PY tools/goldens/kandinsky6_capture.py --compare DIR_A DIR_B        # bit-exact comparison of every tensor
@@ -35,9 +35,9 @@ import numpy as np
 
 DIFFUSERS_COMMIT = "12d5c7a53a7c7673c07f834d7f4149973fe94455"
 WEIGHTS_REVISION = "8e0e442f31ddb946d5249da15f4d4ab1eff3bbb4"
-MODEL_DIR = Path("$QUANTUM_DEV_DATA/QVU/spike-kandinsky/model")
-REVISION_FILE = Path("$QUANTUM_DEV_DATA/QVU/spike-kandinsky/REVISION")
-CLIP = Path("$QUANTUM_DEV_DATA/QVU/spike-ltx/clips/2026-10-30_18-49-51_Lumina.mov")
+MODEL_DIR = Path("$QUANTUM_DEV_DATA/QU/spike-kandinsky/model")
+REVISION_FILE = Path("$QUANTUM_DEV_DATA/QU/spike-kandinsky/REVISION")
+CLIP = Path("$QUANTUM_DEV_DATA/QU/spike-ltx/clips/2026-10-30_18-49-51_Lumina.mov")
 THREADS = 16
 SEED = 20261204
 LQ_NOISE_SCALE = 0.7

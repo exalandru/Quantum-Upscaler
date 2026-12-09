@@ -70,7 +70,7 @@ final class EngineContractTests: MLXTestCase {
     }
 
     func testWeightFilesMustExistAndTheJobNamesTheQuantisation() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("qvu-weights-\(UUID().uuidString)")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("qu-weights-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let w = SeedWeights(dit: dir.appendingPathComponent("dit.safetensors"), vae: dir.appendingPathComponent("vae.safetensors"),
@@ -93,7 +93,7 @@ final class EngineContractTests: MLXTestCase {
     /// A real (tiny) run: 9 synthetic frames, x2, an installed model. Checks the output file, the events and the model lifecycle.
     func testEngineRunsATinyJobAndReleasesTheModels() throws {
         let weights = try installed()
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("qvu-engine-\(UUID().uuidString)")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("qu-engine-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         let src = dir.appendingPathComponent("in.mov").path
@@ -137,7 +137,7 @@ final class EngineContractTests: MLXTestCase {
     /// Overlapping batches (batch 9, overlap 4) with a padded last batch: every frame comes out exactly once.
     func testOverlapBlendingAndPaddingKeepTheFrameCount() throws {
         let weights = try installed()
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("qvu-overlap-\(UUID().uuidString)")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("qu-overlap-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         let src = dir.appendingPathComponent("in.mov").path
@@ -163,7 +163,7 @@ final class EngineContractTests: MLXTestCase {
 
     func testCancelStopsBetweenSteps() throws {
         let weights = try installed()
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("qvu-cancel-\(UUID().uuidString)")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("qu-cancel-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         let src = dir.appendingPathComponent("in.mov").path

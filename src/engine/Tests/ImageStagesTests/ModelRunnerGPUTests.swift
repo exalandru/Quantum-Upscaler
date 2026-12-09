@@ -5,7 +5,7 @@ import SeedVR2MLX
 import MLXTestSupport
 import XCTest
 
-/// DRCT-L runner on the converted fp16 folder (`$QUANTUM_DEV_DATA/QIU/models/drct-l`, made by `qvu-engine convert drct`).
+/// DRCT-L runner on the converted fp16 folder (`$QUANTUM_DEV_DATA/QIU/models/drct-l`, made by `qu-engine convert drct`).
 final class DRCTRunnerGPUTests: MLXTestCase {
     static let runner = DRCTImageRunner()
     var dir: URL!
@@ -15,7 +15,7 @@ final class DRCTRunnerGPUTests: MLXTestCase {
 
     override func setUpWithError() throws {
         try XCTSkipUnless(ModelTestSupport.drctPresent,
-                          "converted DRCT folder absent: \(ModelTestSupport.drctFolder.path) (qvu-engine convert drct …)")
+                          "converted DRCT folder absent: \(ModelTestSupport.drctFolder.path) (qu-engine convert drct …)")
         dir = try ModelTestSupport.makeTempDir("drct", self)
         input = dir.appendingPathComponent("in.png")
         try ModelTestSupport.writeCompassCrop(to: input, w: 96, h: 72)

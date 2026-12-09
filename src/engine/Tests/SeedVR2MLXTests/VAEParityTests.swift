@@ -3,9 +3,9 @@ import XCTest
 import MLX
 @testable import SeedVR2MLX
 
-/// Parity of the MLX VAE against numz (PyTorch MPS) goldens (frozen, $QUANTUM_DEV_DATA/QVU/goldens).
+/// Parity of the MLX VAE against numz (PyTorch MPS) goldens (frozen, $QUANTUM_DEV_DATA/QU/goldens).
 /// Goldens "fp32" are numz's VAE run in float32 (exact reference); "native" are numz's own bf16 run
-/// (what QVU renders today; its distance from fp32 is the noise floor MLX cannot beat).
+/// (what Upscaler renders today; its distance from fp32 is the noise floor MLX cannot beat).
 final class VAEParityTests: MLXTestCase {
     func check(dtype: DType, encTol: Float, decTol: Float, frames: [Int]) throws {
         let vae = try SeedVR2VAE.load(from: try Paths.requireVAE(), dtype: dtype)

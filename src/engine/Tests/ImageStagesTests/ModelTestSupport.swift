@@ -7,7 +7,7 @@ import XCTest
 /// Shared helpers of the DRCT / VOSR / router tests.
 enum ModelTestSupport {
     static let compass = Bundle.module.url(forResource: "brass-compass-src", withExtension: "jpg", subdirectory: "Fixtures")!
-    /// Dev folders holding the converter output (`qvu-engine convert drct|vosr`); the tests map each file to its explicit weight field
+    /// Dev folders holding the converter output (`qu-engine convert drct|vosr`); the tests map each file to its explicit weight field
     /// (the engine itself never receives a folder).
     static let drctFolder = URL(fileURLWithPath: ProcessInfo.processInfo.environment["QIU_DRCT_MODEL"]
         ?? "$QUANTUM_DEV_DATA/QIU/models/drct-l")

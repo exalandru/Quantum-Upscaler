@@ -4,7 +4,7 @@ import Imaging
 @testable import ImageStages
 import MLX
 import MLXTestSupport
-import QVUStages
+import QUStages
 import SeedVR2MLX
 import XCTest
 

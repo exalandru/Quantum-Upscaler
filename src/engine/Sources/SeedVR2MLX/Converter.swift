@@ -5,12 +5,12 @@ import MLX
 /// Conversion of an official SeedVR2 DiT checkpoint (re-saved as bf16 safetensors by tools/pth_to_safetensors.py) into the
 /// MLX file the engine loads: every block Linear weight (attn.proj_qkv, attn.proj_out, mlp.*) MLX-affine quantised to `bits` (8, 6 or 4) with
 /// group size 64 (packed U32 weight + BF16 scales + BF16 biases), every other tensor bf16 (the DiT runs in bf16: fp16
-/// overflows to NaN in this network). Run by `qvu-engine convert` from tools/publish-seedvr2-weights.sh, which builds the
+/// overflows to NaN in this network). Run by `qu-engine convert` from tools/publish-seedvr2-weights.sh, which builds the
 /// Hugging Face repositories the app installs from.
 ///
 /// Output folder layout (written to `<out>.partial/`, renamed to `<out>` only when complete):
 ///   dit.safetensors   deterministic safetensors (names sorted, sorted JSON header, 8-byte aligned)
-///   qvu-model.json    manifest: kind, model, bits, group size, source (repo, revision, file, SHA-256) and the SHA-256 + size of dit.safetensors
+///   qu-model.json    manifest: kind, model, bits, group size, source (repo, revision, file, SHA-256) and the SHA-256 + size of dit.safetensors
 ///
 /// Memory: tensors are produced, written and released one at a time (the source arrays are lazy, memory-mapped reads),
 /// so the conversion needs about one tensor of RAM, not the checkpoint size.
@@ -18,7 +18,7 @@ public enum SeedVR2Converter {
     public static let groupSize = 64
     public static let allowedBits = [8, 6, 4]
     public static let ditFile = "dit.safetensors"
-    public static let manifestFile = "qvu-model.json"
+    public static let manifestFile = "qu-model.json"
     public static let formatVersion = 1
 
     public struct Source: Sendable {
@@ -114,7 +114,7 @@ public enum SeedVR2Converter {
         let manifest: [String: Any] = [
             "formatVersion": formatVersion, "kind": "seedvr2-dit", "model": model, "bits": bits, "groupSize": groupSize,
             "quantization": "affine", "quantizedTensors": quantisedCount, "tensors": names.count,
-            "source": sourceObj, "converter": "qvu-engine convert", "licence": "Apache-2.0",
+            "source": sourceObj, "converter": "qu-engine convert", "licence": "Apache-2.0",
             "files": [["path": ditFile, "bytes": bytes, "sha256": sha]], "totalBytes": bytes,
         ]
         try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])

@@ -1,4 +1,4 @@
-# QVU model format (engine view)
+# Upscaler model format (engine view)
 
 Models are installed, stored and verified by QuantumStore, the model store shared with other Quantum apps. The app resolves
 every model file to a blob and passes the paths to the engine in the stage job. The engine:
@@ -29,7 +29,7 @@ otherwise. The weights are read as stored, so a mismatch would compute the wrong
 - The loader reads the bits and group size from the packed and scale shapes (`in·32 / packed columns`, `in / scale columns`).
 - Keys: the checkpoint's own (numz / PyTorch naming). A checkpoint whose key set differs from the model's table (1128 keys for
   7B, 635 for 3B; `ditExpectedKeys`) is refused by the converter.
-- Converted from the numz fp16 checkpoints (`numz/SeedVR2_comfyUI`, Apache-2.0) by `qvu-engine convert`. Conversion is
+- Converted from the numz fp16 checkpoints (`numz/SeedVR2_comfyUI`, Apache-2.0) by `qu-engine convert`. Conversion is
   deterministic: tensors sorted by name, sorted JSON header, 8-byte aligned. Written to `<out>.partial/` and renamed when
   complete; streamed, about one tensor of RAM.
 

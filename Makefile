@@ -1,19 +1,19 @@
-# Quantum Video Upscaler (QVU) -- root entry point. The app's own build steps are in src/app/Makefile.
+# Quantum Upscaler -- root entry point. The app's own build steps are in src/app/Makefile.
 ROOT      := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 DIST      := $(ROOT)/dist
 ENGINEDIR := $(ROOT)/src/engine
 APPDIR    := $(ROOT)/src/app
-APPNAME   := Quantum Video Upscaler.app
+APPNAME   := Quantum Upscaler.app
 APP       := $(DIST)/$(APPNAME)
 
 .PHONY: help build app test test-engine test-app install dmg run clean
 
 help:
 	@printf '%s\n' \
-		'make app            Build dist/Quantum Video Upscaler.app (engine + app, ad-hoc signed)' \
+		'make app            Build dist/Quantum Upscaler.app (engine + app, ad-hoc signed)' \
 		'make test           Run the engine and app test suites (several minutes)' \
-		'make install        Copy the app to /Applications (refuses while QVU is running)' \
-		'make dmg            Package the app into dist/Quantum-Video-Upscaler-<version>.dmg' \
+		'make install        Copy the app to /Applications (refuses while Upscaler is running)' \
+		'make dmg            Package the app into dist/Quantum-Upscaler-<version>.dmg' \
 		'make run            Build and open the app' \
 		'make clean          Remove dist/, build/ and the SwiftPM build directories'
 
@@ -39,8 +39,8 @@ test-app:
 	cd "$(APPDIR)" && TEST_MEM_LIMIT_GB=$(TEST_MEM_LIMIT_GB) "$(GUARD)"
 
 install: app
-	@if pgrep -x QVU >/dev/null; then echo "QVU is running: quit it first."; exit 1; fi
-	rm -rf "/Applications/$(APPNAME)" /Applications/QVU.app
+	@if pgrep -x QU >/dev/null; then echo "Upscaler is running: quit it first."; exit 1; fi
+	rm -rf "/Applications/$(APPNAME)" /Applications/QU.app
 	cp -R "$(APP)" "/Applications/$(APPNAME)"
 	@echo "installed /Applications/$(APPNAME)"
 

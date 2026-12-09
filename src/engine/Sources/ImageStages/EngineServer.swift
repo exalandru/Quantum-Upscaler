@@ -25,7 +25,7 @@ public protocol EngineOutput: Sendable {
 public final class StdioOutput: EngineOutput, @unchecked Sendable {
     private let lock = NSLock()
     private let handle: FileHandle
-    /// `handle` = the protocol channel. In `qvu-engine`, fd 1 is redirected to stderr at start-up (`EventSink.standard()`), so
+    /// `handle` = the protocol channel. In `qu-engine`, fd 1 is redirected to stderr at start-up (`EventSink.standard()`), so
     /// the caller passes the saved original stdout (`events.channel`); writing to `FileHandle.standardOutput` would land in the log.
     public init(handle: FileHandle = .standardOutput) { self.handle = handle }
     public func write(_ line: String) {
@@ -190,7 +190,7 @@ public final class EngineServer: @unchecked Sendable {
     public var onTerminal: (@Sendable (String, String) -> Void)?
     /// Log sink; default writes to stderr (stdout carries ONLY protocol lines).
     public var logger: @Sendable (String) -> Void = { msg in
-        FileHandle.standardError.write(Data(("[qvu-engine image] " + msg + "\n").utf8))
+        FileHandle.standardError.write(Data(("[qu-engine image] " + msg + "\n").utf8))
     }
 
     private let state = NSCondition()

@@ -2,7 +2,7 @@ import Foundation
 
 /// Read-only access to the development model store (QuantumKit's store layout; normative spec:
 /// QuantumPortal/docs/specs/model-store-format.md). The root is `$QP_STORE_ROOT`, else
-/// `$QUANTUM_DEV_DATA/QuantumStore` — the same default the QVU app uses (ModelSource.standard).
+/// `$QUANTUM_DEV_DATA/QuantumStore` — the same default the Upscaler app uses (ModelSource.standard).
 ///
 /// A model is *installed* when `installs.json` lists it (`installed[]`: modelId, variant, release) and its
 /// manifest `manifests/<modelId>/<variant>/<release>.json` is on disk. The manifest names every file by its

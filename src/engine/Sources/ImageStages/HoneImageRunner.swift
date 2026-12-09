@@ -1,7 +1,7 @@
 import Foundation
 import Imaging
 import MLX
-import QVUStages
+import QUStages
 import SeedVR2MLX
 
 /// Hone 1.0 still-image runner. One picture is one frame of `HoneStage`'s pipeline, with the shared pieces in `HoneFrame`:

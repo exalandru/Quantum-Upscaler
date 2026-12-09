@@ -55,7 +55,7 @@ public struct RunResult: Sendable {
 
 /// SeedVR2 still-image upscaler: per output tile, VAE encode -> one DiT step -> VAE decode, the
 /// tiles blended with `TileBlender(overlap: 128)`, optional LAB colour correction against the
-/// model frame (as QVU's `finalise` does). The models stay loaded between calls; a different
+/// model frame (as QU's `finalise` does). The models stay loaded between calls; a different
 /// weight set (model name or file identity) unloads first.
 ///
 /// `progress` must be `@escaping` because the VAE/DiT progress hooks report through it (the brief's
@@ -201,7 +201,7 @@ public final class SeedVR2ImageRunner {
             dit = loaded
             let arrays = try loadSafetensors(r.textPos)
             guard var e = arrays["emb"] else { throw EngineError("text_pos.safetensors has no \"emb\" tensor") }
-            if e.ndim == 3 { e = e[0] }   // drop a leading batch dim, as QVU's SeedVR2Engine.run
+            if e.ndim == 3 { e = e[0] }   // drop a leading batch dim, as QU's SeedVR2Engine.run
             txt = e
             loadedKey = key
         }

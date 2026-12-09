@@ -1,6 +1,6 @@
-# image protocol of qvu-engine (was qiu-engine) (owned by the planner; amended per brief B1e decisions)
+# image protocol of qu-engine (was qiu-engine) (owned by the planner; amended per brief B1e decisions)
 
-`qvu-engine image --serve [--idle-exit SEC]` (default idle exit 900 s). One JSON object per line on stdin; events as JSON lines on
+`qu-engine image --serve [--idle-exit SEC]` (default idle exit 900 s). One JSON object per line on stdin; events as JSON lines on
 stdout (stdout carries ONLY protocol lines; logs go to stderr). Exactly one terminal event (`done` | `error` | `cancelled`)
 per `run` request. Requests run one at a time in arrival order.
 
@@ -64,7 +64,7 @@ Phases: seedvr2 `encode|dit|decode`; drct `model`; vosr `encode|dino|dit|decode`
 A hone request's tiles are the network's 320 px source tiles (`started.tiles` = their count, one per tile of the picture's grid).
 A drct x2 request is planned and run in x4 space, then box-downscaled; `started.tiles` counts those x4 tiles.
 
-## Conversion (`qvu-engine convert drct <official .safetensors> <out folder>` | `convert vosr <official folder> <out folder>`)
+## Conversion (`qu-engine convert drct <official .safetensors> <out folder>` | `convert vosr <official folder> <out folder>`)
 Writes `<out>.part`, renames on success. stdout JSON lines: `{"event":"convert","fraction":0.0-1.0}`, final
 `{"event":"converted","files":[{"path","bytes","sha256"}…]}`, errors `{"event":"error","message":"…"}` (exit 1; usage error exit 2).
 The output is fp16, tensor keys unchanged, written by a deterministic safetensors writer (two runs are byte-identical).

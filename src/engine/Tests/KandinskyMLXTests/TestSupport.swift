@@ -4,11 +4,11 @@ import XCTest
 import KandinskyMLX
 
 enum KPaths {
-    /// Goldens root ($QVU_GOLDENS, same default as the SeedVR2 tests); the Kandinsky cases live in `kandinsky6/`.
-    static let goldens = ProcessInfo.processInfo.environment["QVU_GOLDENS"] ?? "$QUANTUM_DEV_DATA/QVU/goldens"
-    /// Upstream `vae/` folder of the pinned Kandinsky weights ($QVU_KANDINSKY_VAE).
-    static let vaeDir = URL(fileURLWithPath: ProcessInfo.processInfo.environment["QVU_KANDINSKY_VAE"]
-        ?? "$QUANTUM_DEV_DATA/QVU/spike-kandinsky/model/vae")
+    /// Goldens root ($QU_GOLDENS, same default as the SeedVR2 tests); the Kandinsky cases live in `kandinsky6/`.
+    static let goldens = ProcessInfo.processInfo.environment["QU_GOLDENS"] ?? "$QUANTUM_DEV_DATA/QU/goldens"
+    /// Upstream `vae/` folder of the pinned Kandinsky weights ($QU_KANDINSKY_VAE).
+    static let vaeDir = URL(fileURLWithPath: ProcessInfo.processInfo.environment["QU_KANDINSKY_VAE"]
+        ?? "$QUANTUM_DEV_DATA/QU/spike-kandinsky/model/vae")
     static let vaeWeights = vaeDir.appendingPathComponent("diffusion_pytorch_model.safetensors")
     static let cases = ["x4_9f", "x2.25_9f", "x2_21f"]
 

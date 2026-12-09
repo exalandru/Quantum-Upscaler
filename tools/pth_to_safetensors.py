@@ -3,7 +3,7 @@
 
 Used by tools/publish-seedvr2-weights.sh only (publishing step, never by the app). The checkpoint is memory-mapped and
 loaded with weights_only=True (no pickle code runs). Every tensor is cast once from the official fp32 values:
-  bf16  the DiT, fed to `qvu-engine convert` (which casts to bf16 before quantising: the result is the same as from fp32)
+  bf16  the DiT, fed to `qu-engine convert` (which casts to bf16 before quantising: the result is the same as from fp32)
   fp16  the VAE (the engine runs it in fp16)
 
 usage: pth_to_safetensors.py <in.pth> <out.safetensors> bf16|fp16

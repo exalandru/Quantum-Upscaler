@@ -4,7 +4,7 @@ import MLX
 import func SeedVR2MLX.loadSafetensors
 import VOSRMLX
 
-/// `qvu-engine convert drct|vosr <official> <out folder>` (brief B1e §3). Progress and the result
+/// `qu-engine convert drct|vosr <official> <out folder>` (brief B1e §3). Progress and the result
 /// are JSON lines through `output`: `{"event":"convert","fraction":f}`, a final
 /// `{"event":"converted","files":[...]}` or `{"event":"error","message":...}`. The folder is written
 /// as `<out>.part` and renamed on success.
@@ -25,7 +25,7 @@ public enum EngineConvert {
             }
         }
         guard arguments.count == 3, ["drct", "vosr"].contains(arguments[0]) else {
-            emit(["event": "error", "message": "usage: qvu-engine convert drct <official .safetensors> <out folder> | convert vosr <official folder> <out folder>"])
+            emit(["event": "error", "message": "usage: qu-engine convert drct <official .safetensors> <out folder> | convert vosr <official folder> <out folder>"])
             return 2
         }
         let source = URL(fileURLWithPath: arguments[1]), out = URL(fileURLWithPath: arguments[2])

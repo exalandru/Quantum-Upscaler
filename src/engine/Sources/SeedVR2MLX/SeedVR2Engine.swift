@@ -20,8 +20,8 @@ public final class SeedVR2Engine {
     }
 
     public var keepModelsLoaded = false
-    /// Drop the DiT weights before the first VAE decode (default). Off only to measure what that saves (`QVU_MLX_KEEP_DIT=1`).
-    public var freeDiTBeforeDecode = ProcessInfo.processInfo.environment["QVU_MLX_KEEP_DIT"] == nil
+    /// Drop the DiT weights before the first VAE decode (default). Off only to measure what that saves (`QU_MLX_KEEP_DIT=1`).
+    public var freeDiTBeforeDecode = ProcessInfo.processInfo.environment["QU_MLX_KEEP_DIT"] == nil
     public var tile: TileConfig? = TileConfig()
     public let events: EventSink
     public let cancel: CancelToken
