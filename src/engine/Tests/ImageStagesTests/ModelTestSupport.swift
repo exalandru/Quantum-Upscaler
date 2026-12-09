@@ -13,8 +13,8 @@ enum ModelTestSupport {
         ?? "$QUANTUM_DEV_DATA/QIU/models/drct-l")
     static let vosrFolder = URL(fileURLWithPath: ProcessInfo.processInfo.environment["QIU_VOSR_MODEL"]
         ?? "$QUANTUM_DEV_DATA/QIU/models/vosr-2.0")
-    static var drctWeights: EngineRequest.Weights { .init(model: drctFolder.appendingPathComponent("model.safetensors").path) }
-    static var vosrWeights: EngineRequest.Weights {
+    static var drctWeights: ModelRequest.Weights { .init(model: drctFolder.appendingPathComponent("model.safetensors").path) }
+    static var vosrWeights: ModelRequest.Weights {
         func p(_ n: String) -> String { vosrFolder.appendingPathComponent(n).path }
         return .init(dit: p("dit.safetensors"), vae: p("vae.safetensors"), ditArgs: p("args.json"),
                      vaeConfig: p("vae-config.json"), dino: p("dino.safetensors"))
@@ -47,11 +47,11 @@ enum ModelTestSupport {
     }
 
     static func request(model: String, input: URL, output: URL, format: String = "png", scale: Int,
-                        seed: UInt64? = nil, colourFix: Bool? = nil, region: EngineRequest.Region? = nil,
-                        tileSize: Int = 0, weights: EngineRequest.Weights) -> EngineRequest {
-        EngineRequest(model: model, variant: nil, input: input.path, output: output.path, format: format,
+                        seed: UInt64? = nil, colourFix: Bool? = nil, region: ModelRequest.Region? = nil,
+                        tileSize: Int = 0, weights: ModelRequest.Weights) -> ModelRequest {
+        ModelRequest(model: model, variant: nil, input: input.path, output: output.path, format: format,
                       quality: nil, scale: scale, seed: seed, colourFix: colourFix, region: region,
-                      tile: EngineRequest.TileSpec(size: tileSize), weights: weights)
+                      tile: ModelRequest.TileSpec(size: tileSize), weights: weights)
     }
 
     /// Pixels of an image file as rgb48 (UInt16 per channel).
@@ -82,5 +82,32 @@ enum ModelTestSupport {
     static func vosrJSON(_ dir: URL) throws -> [String: Any] {
         let f = try writeFiles(dir, ["dit", "ditArgs", "vae", "vaeConfig", "dino"].map { ($0, 16) })
         return f
+    }
+
+    /// The per-stage keys of a (flat, single-model) request dictionary.
+    static let stageKeys = ["model", "variant", "scale", "seed", "colourFix", "tile", "hone", "weights", "mix"]
+
+    /// A flat single-model request dictionary as the one-stage chain request of the wire format.
+    static func chain(_ flat: [String: Any]) -> [String: Any] {
+        var top = flat, stage: [String: Any] = [:]
+        for k in stageKeys { if let v = top.removeValue(forKey: k) { stage[k] = v } }
+        top["stages"] = [stage]
+        return top
+    }
+
+    static func chainData(_ flat: [String: Any]) -> Data { try! JSONSerialization.data(withJSONObject: chain(flat)) }
+
+    /// Parses a flat single-model request dictionary (as a one-stage chain) and returns the runner-facing request of stage 1.
+    static func parseFlat(_ data: Data) throws -> ModelRequest {
+        try EngineRequest.parse(data).modelRequest(forStage: 0)
+    }
+
+    /// A real 16 x 16 PNG (the server decodes the input to plan the chain).
+    static func writeTinyPNG(_ url: URL, width: Int = 16, height: Int = 16) throws {
+        var px = [UInt16](repeating: 0, count: width * height * 3)
+        for i in px.indices { px[i] = UInt16((i * 977) % 65535) }
+        let data = px.withUnsafeBufferPointer { Data(buffer: $0) }
+        try ImageFile.write(rgb48: data, width: width, height: height, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!,
+                            format: .png, to: url)
     }
 }

@@ -14,7 +14,7 @@ final class ModelValidationTests: MLXTestCase {
     override func setUpWithError() throws {
         dir = try ModelTestSupport.makeTempDir("validation", self)
         input = dir.appendingPathComponent("in.png").path
-        try Data([1]).write(to: URL(fileURLWithPath: input))
+        try ModelTestSupport.writeTinyPNG(URL(fileURLWithPath: input))
         drctW = try ModelTestSupport.drctJSON(dir.appendingPathComponent("drct-l"))
         vosrW = try ModelTestSupport.vosrJSON(dir.appendingPathComponent("vosr-2.0"))
     }
@@ -24,7 +24,7 @@ final class ModelValidationTests: MLXTestCase {
                                 "format": "png", "scale": scale, "weights": weights]
         if let seed { o["seed"] = seed }
         mutate(&o)
-        return try! JSONSerialization.data(withJSONObject: o)
+        return ModelTestSupport.chainData(o)
     }
 
     private func code(_ data: Data) -> String? {
@@ -36,7 +36,7 @@ final class ModelValidationTests: MLXTestCase {
         XCTAssertNil(code(json("drct", weights: drctW, scale: 2, seed: 7)))
         XCTAssertEqual(code(json("drct", weights: drctW, scale: 1)), "bad_request")
         XCTAssertEqual(code(json("drct", weights: drctW, scale: 3)), "bad_request")
-        let r = try EngineRequest.parse(json("drct", weights: drctW, scale: 4, seed: nil))
+        let r = try ModelTestSupport.parseFlat(json("drct", weights: drctW, scale: 4, seed: nil))
         XCTAssertEqual(r.weights.model, drctW["model"] as? String)
         XCTAssertNil(r.weights.dit)
     }
@@ -51,7 +51,7 @@ final class ModelValidationTests: MLXTestCase {
         let o = dir.appendingPathComponent("o.png").path
         let body: [String: Any] = ["model": "seedvr2", "input": input, "output": o, "format": "png", "scale": 2,
                                    "weights": drctW]
-        XCTAssertEqual(code(try! JSONSerialization.data(withJSONObject: body)), "bad_request")
+        XCTAssertEqual(code(ModelTestSupport.chainData(body)), "bad_request")
     }
 
     func testFileChecks() throws {
@@ -94,16 +94,16 @@ final class ModelValidationTests: MLXTestCase {
 
     func testTilePlansPerModel() throws {
         // DRCT: tiles are planned in x4 space, also for a x2 request; 96x72 -> 384x288, default tile 512 -> 1 tile
-        let r2 = try EngineRequest.parse(json("drct", weights: drctW, scale: 2))
+        let r2 = try ModelTestSupport.parseFlat(json("drct", weights: drctW, scale: 2))
         XCTAssertEqual(try r2.tilePlan(sourceWidth: 96, sourceHeight: 72).count, 1)
         let (w, h) = try r2.outputSize(sourceWidth: 96, sourceHeight: 72)
         XCTAssertEqual(w, 192); XCTAssertEqual(h, 144)
-        let rt = try EngineRequest.parse(json("drct", weights: drctW, scale: 4) { $0["tile"] = ["size": 128] })
+        let rt = try ModelTestSupport.parseFlat(json("drct", weights: drctW, scale: 4) { $0["tile"] = ["size": 128] })
         XCTAssertGreaterThanOrEqual(try rt.tilePlan(sourceWidth: 96, sourceHeight: 72).count, 4)
         // 1024x1024 source x4 = 4096 -> 512 tiles overlap 64: ceil((4096-64)/448) = 9 per axis
         XCTAssertEqual(try r2.tilePlan(sourceWidth: 1024, sourceHeight: 1024).count, 81)
         // VOSR: output <= 2048x2048 -> 1 tile
-        let rv = try EngineRequest.parse(json("vosr", weights: vosrW, scale: 2))
+        let rv = try ModelTestSupport.parseFlat(json("vosr", weights: vosrW, scale: 2))
         XCTAssertEqual(try rv.tilePlan(sourceWidth: 1024, sourceHeight: 1024).count, 1)
         XCTAssertGreaterThan(try rv.tilePlan(sourceWidth: 1500, sourceHeight: 1500).count, 1)
     }
@@ -113,7 +113,7 @@ final class ModelValidationTests: MLXTestCase {
 final class ModelRouterTests: MLXTestCase {
     func testSwitchUnloadsPreviousRunner() throws {
         let dir = try ModelTestSupport.makeTempDir("router", self)
-        let input = dir.appendingPathComponent("in.png"); try Data([1]).write(to: input)
+        let input = dir.appendingPathComponent("in.png"); try ModelTestSupport.writeTinyPNG(input)
         let drctW = try ModelTestSupport.drctJSON(dir.appendingPathComponent("drct-l"))
         let vosrW = try ModelTestSupport.vosrJSON(dir.appendingPathComponent("vosr-2.0"))
         let seed = StubRunner(), drct = StubRunner(), vosr = StubRunner()
@@ -129,7 +129,7 @@ final class ModelRouterTests: MLXTestCase {
         func push(_ id: String, _ req: [String: Any]) {
             var r = req
             r["input"] = input.path; r["output"] = dir.appendingPathComponent("\(id).png").path; r["format"] = "png"
-            let d = try! JSONSerialization.data(withJSONObject: ["cmd": "run", "id": id, "request": r])
+            let d = try! JSONSerialization.data(withJSONObject: ["cmd": "run", "id": id, "request": ModelTestSupport.chain(r)])
             h.push(String(decoding: d, as: UTF8.self))
         }
         func waitDone(_ id: String) {

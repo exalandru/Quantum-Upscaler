@@ -43,9 +43,27 @@ public final class HoneImageRunner: @unchecked Sendable {
         ["noise": NSNumber(value: h.noise ?? 0), "details": NSNumber(value: h.details ?? 0), "sharpen": NSNumber(value: h.sharpen ?? 0)]
     }
 
-    public func run(_ r: EngineRequest, cancel: CancelToken,
+    public func run(_ r: ModelRequest, cancel: CancelToken,
                     progress: @escaping @Sendable (RunProgress) throws -> Void) throws -> RunResult {
         let started = Date()
+        let src = try TiledImageSupport.readSource(r)
+        let out = try renderFloat(r, src: src, cancel: cancel, progress: progress)
+        try TiledImageSupport.write(out.image, width: out.width, height: out.height, source: src, r: r)
+        let peak = Memory.peakMemory
+        Memory.clearCache()
+        return RunResult(width: out.width, height: out.height, seconds: Date().timeIntervalSince(started), peakGB: Double(peak) / 1e9,
+                         estimates: out.estimates)
+    }
+
+    /// One stage of a chain: the picture in memory in, the picture in memory out (`r.region` crops the input).
+    public func render(_ r: ModelRequest, input: StageImage, cancel: CancelToken,
+                       progress: @escaping @Sendable (RunProgress) throws -> Void) throws -> StageRender {
+        try renderFloat(r, src: try TiledImageSupport.source(from: input, region: r.regionTile), cancel: cancel, progress: progress)
+            .stageRender()
+    }
+
+    func renderFloat(_ r: ModelRequest, src: TiledImageSupport.Source, cancel: CancelToken,
+                     progress: @escaping @Sendable (RunProgress) throws -> Void) throws -> Rendered {
         guard r.model == "hone", let generalPath = r.weights.model, let wdnPath = r.weights.wdn else {
             throw EngineError("not a hone request")
         }
@@ -54,26 +72,24 @@ public final class HoneImageRunner: @unchecked Sendable {
             guard FileManager.default.fileExists(atPath: path) else { throw EngineError("\(name): file not found: \(path)") }
         }
 
-        let src = try TiledImageSupport.readSource(r)
         let auto = Self.autoValues(src)
         let image = try enhance(r, src: src, cancel: cancel, progress: progress)
         try cancel.check()
+        eval(image)
         let tw = src.width * r.scale, th = src.height * r.scale
-        try TiledImageSupport.write(image, width: tw, height: th, source: src.decoded, r: r)
         let peak = Memory.peakMemory
         Memory.clearCache()
-        return RunResult(width: tw, height: th, seconds: Date().timeIntervalSince(started), peakGB: Double(peak) / 1e9,
-                         estimates: ["noise": auto.noise, "details": auto.details, "sharpen": auto.sharpen])
+        return Rendered(image: image, width: tw, height: th, peakBytes: peak,
+                        estimates: ["noise": auto.noise, "details": auto.details, "sharpen": auto.sharpen])
     }
 
     /// The auto values of the WHOLE picture, also for a preview region: a region must render as the same part of the full job.
     static func autoValues(_ src: TiledImageSupport.Source) -> HoneMath.Values {
-        let d = src.decoded
-        return HoneMath.estimate(frames: [HoneFrame.unitSamples(rgb48: d.rgb48)], width: d.width, height: d.height).auto
+        HoneMath.estimate(frames: [HoneFrame.unitSamples(rgb48: src.fullRGB48)], width: src.fullWidth, height: src.fullHeight).auto
     }
 
     /// The picture's restored result, [th, tw, 3] float32 in 0...1 (what `run` writes). Loads or reuses the resident network.
-    func enhance(_ r: EngineRequest, src: TiledImageSupport.Source, cancel: CancelToken,
+    func enhance(_ r: ModelRequest, src: TiledImageSupport.Source, cancel: CancelToken,
                  progress: @escaping @Sendable (RunProgress) throws -> Void) throws -> MLXArray {
         let hone = r.hone ?? EngineRequest.Hone()
         let W = src.width, H = src.height, tw = W * r.scale, th = H * r.scale

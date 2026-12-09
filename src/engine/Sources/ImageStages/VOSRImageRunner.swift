@@ -32,16 +32,31 @@ public final class VOSRImageRunner: @unchecked Sendable {
                              tile: tileSize == 0 ? defaultTileSize : tileSize, overlap: tileOverlap)
     }
 
-    public func run(_ r: EngineRequest, cancel: CancelToken,
+    public func run(_ r: ModelRequest, cancel: CancelToken,
                     progress: @escaping @Sendable (RunProgress) throws -> Void) throws -> RunResult {
         let started = Date()
+        let src = try TiledImageSupport.readSource(r)
+        let out = try renderFloat(r, src: src, cancel: cancel, progress: progress)
+        try TiledImageSupport.write(out.image, width: out.width, height: out.height, source: src, r: r)
+        return RunResult(width: out.width, height: out.height, seconds: Date().timeIntervalSince(started),
+                         peakGB: Double(out.peakBytes) / 1e9)
+    }
+
+    /// One stage of a chain: the picture in memory in, the picture in memory out (`r.region` crops the input).
+    public func render(_ r: ModelRequest, input: StageImage, cancel: CancelToken,
+                       progress: @escaping @Sendable (RunProgress) throws -> Void) throws -> StageRender {
+        try renderFloat(r, src: try TiledImageSupport.source(from: input, region: r.regionTile), cancel: cancel, progress: progress)
+            .stageRender()
+    }
+
+    func renderFloat(_ r: ModelRequest, src: TiledImageSupport.Source, cancel: CancelToken,
+                     progress: @escaping @Sendable (RunProgress) throws -> Void) throws -> Rendered {
         guard r.model == "vosr", let w = Optional(r.weights), let dit = w.dit, let ditArgs = w.ditArgs, let vae = w.vae,
               let vaeConfig = w.vaeConfig, let dino = w.dino else { throw EngineError("not a vosr request") }
         guard [1, 2, 4].contains(r.scale) else { throw EngineError("vosr supports scale 1, 2 or 4 (got \(r.scale))") }
         guard let seed = r.seed else { throw EngineError("vosr requires a seed") }
         let files = [dit, ditArgs, vae, vaeConfig, dino].map { URL(fileURLWithPath: $0) }
 
-        let src = try TiledImageSupport.readSource(r)
         let W = src.width, H = src.height
         let outW = W * r.scale, outH = H * r.scale
         let tiles = try Self.tilePlan(outW: outW, outH: outH, tileSize: r.tileSize)
@@ -100,9 +115,8 @@ public final class VOSRImageRunner: @unchecked Sendable {
         }
 
         try cancel.check()
-        try TiledImageSupport.write(blender.result(), width: outW, height: outH, source: src.decoded, r: r)
+        let result = blender.result()
         samplePeak()
-        return RunResult(width: outW, height: outH, seconds: Date().timeIntervalSince(started),
-                         peakGB: Double(peakBytes) / 1e9)
+        return Rendered(image: result, width: outW, height: outH, peakBytes: peakBytes)
     }
 }

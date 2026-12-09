@@ -114,27 +114,16 @@ public final class ScriptedInput: EngineInput, @unchecked Sendable {
 
 // MARK: - Runner abstraction
 
-/// Output geometry of one request, computed BEFORE the run so `started` can be emitted first.
-public struct RunPlanInfo: Sendable, Equatable {
-    public var width: Int
-    public var height: Int
-    public var tiles: Int
-    public init(width: Int, height: Int, tiles: Int) {
-        self.width = width; self.height = height; self.tiles = tiles
-    }
-}
-
-/// The image runner behind a protocol so tests use a stub (brief B1d §2). The server confines
-/// every call to its worker thread; conformances must be thread-safe for `isLoaded` or rely on
-/// that confinement (marked @unchecked Sendable).
+/// The image runner behind a protocol so tests use a stub (brief B1d §2). It renders ONE stage (a model on a picture in memory);
+/// `ImageChain` chains the stages. The server confines every call to its worker thread; conformances must be thread-safe for
+/// `isLoaded` or rely on that confinement (marked @unchecked Sendable).
 public protocol ImageRunning: AnyObject, Sendable {
     var isLoaded: Bool { get }
-    /// Protocol `loading` `what` values still to be loaded for this request (empty when warm).
-    func componentsToLoad(for r: EngineRequest) -> [String]
-    /// Output width/height (pixels) and tile count; throws for unreadable input (mapped to `io`).
-    func plan(_ r: EngineRequest) throws -> RunPlanInfo
-    func run(_ r: EngineRequest, cancel: CancelToken,
-             progress: @escaping @Sendable (RunProgress) throws -> Void) throws -> RunResult
+    /// Protocol `loading` `what` values still to be loaded for this stage (empty when warm).
+    func componentsToLoad(for r: ModelRequest) -> [String]
+    /// The stage's output picture (width/height = input (cropped to `r.region`) x `r.scale`).
+    func render(_ r: ModelRequest, input: StageImage, cancel: CancelToken,
+                progress: @escaping @Sendable (RunProgress) throws -> Void) throws -> StageRender
     func unload()
 }
 
@@ -416,24 +405,29 @@ public final class EngineServer: @unchecked Sendable {
         let id = job.id
         let r = job.request
         do {
-            let plan = try runner.plan(r)
-            emit(["event": "started", "id": id, "width": plan.width, "height": plan.height,
-                  "tiles": plan.tiles])
-            for what in runner.componentsToLoad(for: r) {
-                emit(["event": "loading", "id": id, "what": what])
-            }
+            let prepared = try ImageChain.prepare(r)
+            emit(["event": "started", "id": id, "stages": r.stages.count, "width": prepared.plan.width,
+                  "height": prepared.plan.height, "tiles": prepared.plan.totalTiles,
+                  "stageTiles": prepared.plan.stages.map { $0.tiles }])
             // `done.peakGB` is this request's peak, not the process's: restart MLX's counter before the runner
             // runs (runners keep the max of their own per-phase samples on top of this).
             Memory.peakMemory = 0
-            let result = try runner.run(r, cancel: token) { p in
-                self.emit(["event": "progress", "id": id, "tile": p.tile + 1, "tiles": p.tiles,
+            let result = try ImageChain.run(r, prepared: prepared, runner: runner, cancel: token,
+                                            onLoading: { stage, what in
+                self.emit(["event": "loading", "id": id, "stage": stage, "what": what])
+            }, onProgress: { stage, p in
+                self.emit(["event": "progress", "id": id, "stage": stage, "tile": p.tile + 1, "tiles": p.tiles,
                            "phase": p.phase, "fraction": p.fraction])
-            }
+            })
             var extra: [String: Any] = ["output": r.output, "width": result.width,
                                         "height": result.height, "seconds": result.seconds,
-                                        "peakGB": result.peakGB]
-            if let seed = r.seed, r.model != "drct", r.model != "hone" { extra["seed"] = seed }
-            if let est = result.estimates { extra["estimates"] = est }
+                                        "peakGB": result.peakGB,
+                                        "seeds": result.seeds.map { $0.map { $0 as Any } ?? NSNull() }]
+            if r.keepStages != nil { extra["stageOutputs"] = result.stageOutputs }
+            if let est = result.estimates {
+                extra["estimates"] = est
+                extra["stageEstimates"] = result.stageEstimates.map { $0.map { $0 as Any } ?? NSNull() }
+            }
             emitTerminal(id, "done", extra: extra)
         } catch {
             if token.isCancelled || (error as? EngineError)?.isCancelled == true {

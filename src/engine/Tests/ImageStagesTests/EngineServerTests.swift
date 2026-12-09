@@ -48,41 +48,32 @@ final class LineCollector: EngineOutput, @unchecked Sendable {
 enum StubBehavior: Sendable { case ok, io, internalError, cancelled }
 
 /// Stub `ImageRunning`: no GPU, no weights. Simulates per-tile work with sleep + token checks,
-/// records execution order (via `seed`) and call counts, and can fail on demand.
+/// records execution order (via `seed`) and call counts, and can fail on demand. Renders a blank picture of the right size
+/// (input, cropped to the region, x scale).
 final class StubRunner: ImageRunning, @unchecked Sendable {
     private let lock = NSLock()
     private var _isLoaded = false
     private var _unloadCount = 0
-    private var _planCalls = 0
     private var _runCalls = 0
     private var _executed: [UInt64] = []
 
     var tilesPerRun = 4
     var tileSleep: TimeInterval = 0.01
+
     var behavior: StubBehavior = .ok
-    var planWidth = 128
-    var planHeight = 96
-    var planTiles = 6
 
     var isLoaded: Bool { lock.lock(); defer { lock.unlock() }; return _isLoaded }
     var unloadCount: Int { lock.lock(); defer { lock.unlock() }; return _unloadCount }
-    var planCalls: Int { lock.lock(); defer { lock.unlock() }; return _planCalls }
     var runCalls: Int { lock.lock(); defer { lock.unlock() }; return _runCalls }
     /// Seeds of runs in execution order (tests tag runs by seed).
     var executed: [UInt64] { lock.lock(); defer { lock.unlock() }; return _executed }
 
-    func componentsToLoad(for r: EngineRequest) -> [String] {
+    func componentsToLoad(for r: ModelRequest) -> [String] {
         isLoaded ? [] : ["vae", "dit"]
     }
 
-    func plan(_ r: EngineRequest) throws -> RunPlanInfo {
-        lock.lock(); _planCalls += 1; lock.unlock()
-        if r.format == "tiff16" { throw ImageFileError.unreadable("stub plan io") }
-        return RunPlanInfo(width: planWidth, height: planHeight, tiles: planTiles)
-    }
-
-    func run(_ r: EngineRequest, cancel: CancelToken,
-             progress: @escaping @Sendable (RunProgress) throws -> Void) throws -> RunResult {
+    func render(_ r: ModelRequest, input: StageImage, cancel: CancelToken,
+                progress: @escaping @Sendable (RunProgress) throws -> Void) throws -> StageRender {
         lock.lock()
         _runCalls += 1
         _executed.append(r.seed ?? 0)
@@ -96,7 +87,10 @@ final class StubRunner: ImageRunning, @unchecked Sendable {
         }
         lock.lock(); _isLoaded = true; lock.unlock()
         switch behavior {
-        case .ok: return RunResult(width: planWidth, height: planHeight, seconds: 0.01, peakGB: 0.5)
+        case .ok:
+            let rect = try SeedVR2ImageRunner.clampedRegionRect(width: input.width, height: input.height, region: r.regionTile)
+            let w = rect.w * r.scale, h = rect.h * r.scale
+            return StageRender(image: StageImage(width: w, height: h, rgb48: Data(count: w * h * 6)), peakGB: 0.5)
         case .io: throw ImageFileError.unreadable("stub io failure")
         case .internalError: throw EngineError("stub internal failure")
         case .cancelled: throw EngineError.cancelled
@@ -135,7 +129,8 @@ final class ServerHarness: @unchecked Sendable {
         ditPath = dir.appendingPathComponent("dit.safetensors").path
         vaePath = dir.appendingPathComponent("vae.safetensors").path
         textPosPath = dir.appendingPathComponent("text_pos.safetensors").path
-        for p in [inputPath, ditPath, vaePath, textPosPath] {
+        try! ModelTestSupport.writeTinyPNG(URL(fileURLWithPath: inputPath))
+        for p in [ditPath, vaePath, textPosPath] {
             try! Data([1, 2, 3]).write(to: URL(fileURLWithPath: p))
         }
     }
@@ -166,7 +161,7 @@ final class ServerHarness: @unchecked Sendable {
             "weights": ["dit": ditPath, "vae": vaePath, "textPos": textPosPath, "bits": 8, "groupSize": 64],
         ]
         for (k, v) in extra { request[k] = v }
-        let cmd = try! JSONSerialization.data(withJSONObject: ["cmd": "run", "id": id, "request": request])
+        let cmd = try! JSONSerialization.data(withJSONObject: ["cmd": "run", "id": id, "request": ModelTestSupport.chain(request)])
         input.push(String(decoding: cmd, as: UTF8.self))
     }
 
@@ -251,16 +246,15 @@ final class EngineServerTests: MLXTestCase {
     /// started carries the OUTPUT width/height and tile count; loading events appear while cold.
     func testStartedGeometryAndLoadingEvents() {
         let h = harness()
-        h.runner.planWidth = 512
-        h.runner.planHeight = 384
-        h.runner.planTiles = 6
         h.start()
         h.run("a", seed: 1)
         XCTAssertTrue(h.collector.waitFor({ EngineServerTests.hasEvent($0, "started") }, timeout: 15))
         let started = h.collector.events.first { $0["event"] as? String == "started" }
-        XCTAssertEqual(started?["width"] as? Int, 512)
-        XCTAssertEqual(started?["height"] as? Int, 384)
-        XCTAssertEqual(started?["tiles"] as? Int, 6)
+        XCTAssertEqual(started?["width"] as? Int, 32)      // the 16 x 16 source at scale 2
+        XCTAssertEqual(started?["height"] as? Int, 32)
+        XCTAssertEqual(started?["tiles"] as? Int, 1)       // seedvr2: one tile inside the single-pass budget
+        XCTAssertEqual(started?["stages"] as? Int, 1)
+        XCTAssertEqual(started?["stageTiles"] as? [Int], [1])
         let loadings = h.collector.events.filter { $0["event"] as? String == "loading" }
         XCTAssertEqual(loadings.map { $0["what"] as? String }, ["vae", "dit"], "cold run must report loading")
         // progress tile is 1-based
@@ -270,7 +264,8 @@ final class EngineServerTests: MLXTestCase {
         for p in progress {
             let tile = p["tile"] as? Int ?? -1
             XCTAssertGreaterThanOrEqual(tile, 1)
-            XCTAssertLessThanOrEqual(tile, h.runner.planTiles)
+            XCTAssertLessThanOrEqual(tile, h.runner.tilesPerRun)
+            XCTAssertEqual(p["stage"] as? Int, 1)
         }
         h.quit()
         h.awaitExit()
@@ -397,18 +392,17 @@ final class EngineServerTests: MLXTestCase {
     func testValidationBeforeLoading() {
         let h = harness()
         h.start()
-        var request: [String: Any] = [
+        let request: [String: Any] = [
             "model": "drct", "input": "/tmp/in.png", "output": "/tmp/out.png",
             "format": "png", "scale": 3, "seed": 9,
             "weights": ["model": "/tmp/drct"],
         ]
-        let cmd = try! JSONSerialization.data(withJSONObject: ["cmd": "run", "id": "bad", "request": request])
+        let cmd = try! JSONSerialization.data(withJSONObject: ["cmd": "run", "id": "bad", "request": ModelTestSupport.chain(request)])
         h.input.push(String(decoding: cmd, as: UTF8.self))
         XCTAssertTrue(h.collector.waitFor({ EngineServerTests.hasEvent($0, "error", id: "bad") }, timeout: 10))
         let err = h.collector.events(withId: "bad", named: "error").first
         XCTAssertEqual(err?["code"] as? String, "bad_request")
         XCTAssertTrue((err?["message"] as? String)?.contains("scale 3 is not supported by drct") == true)
-        XCTAssertEqual(h.runner.planCalls, 0)
         XCTAssertEqual(h.runner.runCalls, 0)
         h.quit()
         h.awaitExit()

@@ -21,7 +21,7 @@ final class DRCTRunnerGPUTests: MLXTestCase {
         try ModelTestSupport.writeCompassCrop(to: input, w: 96, h: 72)
     }
 
-    private func run(_ r: EngineRequest, cancel: CancelToken = CancelToken(),
+    private func run(_ r: ModelRequest, cancel: CancelToken = CancelToken(),
                      progress: @escaping @Sendable (RunProgress) throws -> Void = { _ in }) throws -> RunResult {
         try r.validate()
         return try Self.runner.run(r, cancel: cancel, progress: progress)
@@ -89,7 +89,7 @@ final class DRCTRunnerGPUTests: MLXTestCase {
     func testRegionCrop() throws {
         let full = dir.appendingPathComponent("full.tiff"), reg = dir.appendingPathComponent("region.tiff")
         _ = try run(ModelTestSupport.request(model: "drct", input: input, output: full, format: "tiff16", scale: 4, weights: ModelTestSupport.drctWeights))
-        let region = EngineRequest.Region(x: 0, y: 0, w: 80, h: 64)
+        let region = ModelRequest.Region(x: 0, y: 0, w: 80, h: 64)
         let r = try run(ModelTestSupport.request(model: "drct", input: input, output: reg, format: "tiff16", scale: 4, region: region, weights: ModelTestSupport.drctWeights))
         XCTAssertEqual(r.width, 320); XCTAssertEqual(r.height, 256)
         let pf = try ModelTestSupport.pixels(full), pr = try ModelTestSupport.pixels(reg)
@@ -198,7 +198,7 @@ final class VOSRRunnerGPUTests: MLXTestCase {
         try ModelTestSupport.writeCompassCrop(to: input, w: 96, h: 64)
     }
 
-    private func run(_ r: EngineRequest, cancel: CancelToken = CancelToken(),
+    private func run(_ r: ModelRequest, cancel: CancelToken = CancelToken(),
                      progress: @escaping @Sendable (RunProgress) throws -> Void = { _ in }) throws -> RunResult {
         try r.validate()
         return try Self.runner.run(r, cancel: cancel, progress: progress)

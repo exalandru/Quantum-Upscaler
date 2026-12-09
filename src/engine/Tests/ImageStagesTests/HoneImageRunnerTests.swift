@@ -38,7 +38,7 @@ final class HoneImageRunnerTests: MLXTestCase {
             "weights": ["model": dummyGeneral, "wdn": dummyWdn],
         ]
         mutate(&obj)
-        return try! JSONSerialization.data(withJSONObject: obj)
+        return ModelTestSupport.chainData(obj)
     }
 
     private func expectCode(_ code: String, _ data: Data, _ contains: String? = nil,
@@ -57,7 +57,7 @@ final class HoneImageRunnerTests: MLXTestCase {
     // MARK: - request validation
 
     func testHoneRequestParsesWdnAndHoneObject() throws {
-        let r = try EngineRequest.parse(json {
+        let r = try ModelTestSupport.parseFlat(json {
             $0["scale"] = 2
             $0["hone"] = ["mode": "manual", "noise": 0.3, "details": 0.1, "sharpen": -0.2,
                           "grain": 0.05, "grainSize": 1.5, "recover": 0.4]
@@ -68,12 +68,12 @@ final class HoneImageRunnerTests: MLXTestCase {
         XCTAssertEqual(r.weights.wdn, dummyWdn)
         XCTAssertNil(r.seed, "hone takes no seed")
         let h = try XCTUnwrap(r.hone)
-        XCTAssertEqual(h, EngineRequest.Hone(mode: "manual", noise: 0.3, details: 0.1, sharpen: -0.2,
+        XCTAssertEqual(h, ModelRequest.Hone(mode: "manual", noise: 0.3, details: 0.1, sharpen: -0.2,
                                              grain: 0.05, grainSize: 1.5, recover: 0.4))
     }
 
     func testHoneObjectAbsentIsNil() throws {
-        let r = try EngineRequest.parse(json())
+        let r = try ModelTestSupport.parseFlat(json())
         XCTAssertNil(r.hone)
         XCTAssertEqual(r.scale, 4)
     }
@@ -91,7 +91,7 @@ final class HoneImageRunnerTests: MLXTestCase {
     }
 
     func testScale1AndTwoAreAccepted() throws {
-        for s in [1, 2] { XCTAssertEqual(try EngineRequest.parse(json { $0["scale"] = s }).scale, s) }
+        for s in [1, 2] { XCTAssertEqual(try ModelTestSupport.parseFlat(json { $0["scale"] = s }).scale, s) }
     }
 
     func testMissingWeightFileIsMissingWeights() {
@@ -149,8 +149,8 @@ final class HoneImageRunnerTests: MLXTestCase {
     }
 
     private func request(scale: Int, output: String, weights: (general: String, wdn: String),
-                         hone: [String: Any]? = nil) throws -> EngineRequest {
-        try EngineRequest.parse(json {
+                         hone: [String: Any]? = nil) throws -> ModelRequest {
+        try ModelTestSupport.parseFlat(json {
             $0["scale"] = scale
             $0["output"] = output
             $0["weights"] = ["model": weights.general, "wdn": weights.wdn]

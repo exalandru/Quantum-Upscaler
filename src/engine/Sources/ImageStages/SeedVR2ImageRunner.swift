@@ -156,11 +156,35 @@ public final class SeedVR2ImageRunner {
         let started = Date()
         guard (1...4).contains(r.scale) else { throw EngineError("scale must be 1...4 (got \(r.scale))") }
 
-        // 1. read the input, crop to the region (clamped; empty -> error)
+        // read the input, crop to the region (clamped; empty -> error), render, write
         let decoded = try ImageFile.read(r.input)
-        var W = decoded.width, H = decoded.height
-        var rgb48 = decoded.rgb48
-        if let reg = r.region {
+        let out = try renderFloat(r, input: StageImage(width: decoded.width, height: decoded.height, rgb48: decoded.rgb48),
+                                  cancel: cancel, progress: progress)
+        // write: [outH, outW, 3] in [0,1] -> rgb48 (x65535, +0.5, clamp) -> file.
+        // On cancel/error nothing is written (this is the last step; ImageFile cleans .part).
+        let scaled = clip(out.image, min: 0, max: 1) * 65535.0 + 0.5
+        let u16 = scaled.asType(.uint16)
+        eval(u16)
+        let rgb48Out = u16.asArray(UInt16.self).withUnsafeBufferPointer { Data(buffer: $0) }
+        try ImageFile.write(rgb48: rgb48Out, width: out.width, height: out.height,
+                            colorSpace: decoded.colorSpace, format: r.format, to: r.output)
+        return RunResult(width: out.width, height: out.height,
+                         seconds: Date().timeIntervalSince(started),
+                         peakGB: Double(out.peakBytes) / 1e9)
+    }
+
+    /// One stage of a chain: the picture in memory in (cropped to `r.region`), the picture in memory out (16-bit).
+    public func render(_ r: SeedVR2ImageRequest, input: StageImage, cancel: CancelToken,
+                       progress: @escaping (RunProgress) throws -> Void) throws -> StageRender {
+        try renderFloat(r, input: input, cancel: cancel, progress: progress).stageRender()
+    }
+
+    func renderFloat(_ r: SeedVR2ImageRequest, input: StageImage, cancel: CancelToken,
+                     progress: @escaping (RunProgress) throws -> Void) throws -> Rendered {
+        guard (1...4).contains(r.scale) else { throw EngineError("scale must be 1...4 (got \(r.scale))") }
+        var W = input.width, H = input.height
+        var rgb48 = input.rgb48
+        if r.region != nil {
             let rect = try Self.clampedRegionRect(width: W, height: H, region: r.region)
             rgb48 = Self.cropRGB48(rgb48, width: W, x: rect.x0, y: rect.y0, w: rect.w, h: rect.h)
             W = rect.w; H = rect.h
@@ -266,19 +290,8 @@ public final class SeedVR2ImageRunner {
             samplePeak()
         }
 
-        // 6. write: [outH, outW, 3] in [0,1] -> rgb48 (x65535, +0.5, clamp) -> file.
-        // On cancel/error nothing is written (this is the last step; ImageFile cleans .part).
         let result = blender.result()
-        let scaled = clip(result, min: 0, max: 1) * 65535.0 + 0.5
-        let u16 = scaled.asType(.uint16)
-        eval(u16)
-        let rgb48Out = u16.asArray(UInt16.self).withUnsafeBufferPointer { Data(buffer: $0) }
-        try ImageFile.write(rgb48: rgb48Out, width: outW, height: outH,
-                            colorSpace: decoded.colorSpace, format: r.format, to: r.output)
         samplePeak()
-
-        return RunResult(width: outW, height: outH,
-                         seconds: Date().timeIntervalSince(started),
-                         peakGB: Double(peakBytes) / 1e9)
+        return Rendered(image: clip(result, min: 0, max: 1), width: outW, height: outH, peakBytes: peakBytes)
     }
 }

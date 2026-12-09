@@ -11,15 +11,16 @@ import XCTest
 private final class AllocRunner: ImageRunning, @unchecked Sendable {
     var allocMB = 0
     var isLoaded: Bool { true }
-    func componentsToLoad(for r: EngineRequest) -> [String] { [] }
-    func plan(_ r: EngineRequest) throws -> RunPlanInfo { RunPlanInfo(width: 8, height: 8, tiles: 1) }
-    func run(_ r: EngineRequest, cancel: CancelToken,
-             progress: @escaping @Sendable (RunProgress) throws -> Void) throws -> RunResult {
+    func componentsToLoad(for r: ModelRequest) -> [String] { [] }
+    func render(_ r: ModelRequest, input: StageImage, cancel: CancelToken,
+                progress: @escaping @Sendable (RunProgress) throws -> Void) throws -> StageRender {
         if allocMB > 0 {
             let a = MLXArray.zeros([allocMB * 262_144], dtype: .float32) + 1   // allocMB MiB
             eval(a)
         }
-        return RunResult(width: 8, height: 8, seconds: 0.01, peakGB: Double(Memory.peakMemory) / 1e9)
+        return StageRender(image: StageImage(width: input.width * r.scale, height: input.height * r.scale,
+                                              rgb48: Data(count: input.width * r.scale * input.height * r.scale * 6)),
+                           peakGB: Double(Memory.peakMemory) / 1e9)
     }
     func unload() {}
 }
@@ -37,7 +38,7 @@ final class PeakPerRequestTests: MLXTestCase {
         var result: [String: Double] = [:]
         for (id, extra) in requests {
             var req = base(id); for (k, v) in extra { req[k] = v }
-            let cmd = try JSONSerialization.data(withJSONObject: ["cmd": "run", "id": id, "request": req])
+            let cmd = try JSONSerialization.data(withJSONObject: ["cmd": "run", "id": id, "request": ModelTestSupport.chain(req)])
             input.push(String(decoding: cmd, as: UTF8.self))
             XCTAssertTrue(out.waitFor({ $0.contains { ($0["id"] as? String) == id && ($0["event"] as? String) == "done" } }, timeout: 120),
                           "no done for \(id)")
@@ -61,7 +62,7 @@ final class PeakPerRequestTests: MLXTestCase {
             let req: [String: Any] = ["model": "seedvr2", "variant": "3b", "input": h.inputPath,
                 "output": h.dir.appendingPathComponent("\(id).png").path, "format": "png", "scale": 2, "seed": 1,
                 "weights": ["dit": h.ditPath, "vae": h.vaePath, "textPos": h.textPosPath, "bits": 8, "groupSize": 64]]
-            input.push(String(decoding: try JSONSerialization.data(withJSONObject: ["cmd": "run", "id": id, "request": req]), as: UTF8.self))
+            input.push(String(decoding: try JSONSerialization.data(withJSONObject: ["cmd": "run", "id": id, "request": ModelTestSupport.chain(req)]), as: UTF8.self))
             XCTAssertTrue(out.waitFor({ $0.contains { ($0["id"] as? String) == id && ($0["event"] as? String) == "done" } }, timeout: 60))
             return try XCTUnwrap(out.events(withId: id, named: "done").first?["peakGB"] as? Double)
         }

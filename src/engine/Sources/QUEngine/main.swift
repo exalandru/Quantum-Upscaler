@@ -8,8 +8,8 @@
 //        {"cmd":"cancel"}   cooperative, between slices / tiles / blocks (the models stay loaded)
 //        {"cmd":"quit"}     exit; EOF on stdin or a vanished parent also ends the process (never an orphan)
 //
-//   qu-engine image --serve [--idle-exit SEC]   still-image jobs (SeedVR2 / DRCT / VOSR): the image request protocol, one JSON
-//        request per stdin line ({"cmd":"run","id":...,"request":{...}}), unchanged from the former qiu-engine --serve
+//   qu-engine image --serve [--idle-exit SEC]   still-image jobs: the image request protocol (src/engine/IMAGE-PROTOCOL.md), one JSON
+//        request per stdin line ({"cmd":"run","id":...,"request":{input, output, format, stages:[…1-4 stages with mix…]}})
 //   qu-engine image --run <request.json>        one image request, exit 0 on done
 //   qu-engine image --version
 //   qu-engine convert drct <official.safetensors> <out folder> | convert vosr <official folder> <out folder>

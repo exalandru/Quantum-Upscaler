@@ -41,7 +41,7 @@ final class EngineRequestParsingTests: MLXTestCase {
             "weights": ["dit": ditPath, "vae": vaePath, "textPos": textPosPath, "bits": 8, "groupSize": 64],
         ]
         mutate(&obj)
-        return try! JSONSerialization.data(withJSONObject: obj)
+        return ModelTestSupport.chainData(obj)
     }
 
     // MARK: - Every field
@@ -53,7 +53,7 @@ final class EngineRequestParsingTests: MLXTestCase {
             $0["region"] = ["x": 1, "y": 2, "w": 64, "h": 32]
             $0["tile"] = ["size": 512]
         }
-        let r = try EngineRequest.parse(json)
+        let r = try ModelTestSupport.parseFlat(json)
         XCTAssertEqual(r.model, "seedvr2")
         XCTAssertEqual(r.variant, "3b")
         XCTAssertEqual(r.input, inputPath)
@@ -78,16 +78,16 @@ final class EngineRequestParsingTests: MLXTestCase {
         XCTAssertEqual(r.tileSize, 512)
         XCTAssertEqual(r.regionTile, Tile(x: 1, y: 2, w: 64, h: 32))
         // Formats
-        XCTAssertEqual(EngineRequest(model: "seedvr2", variant: nil, input: "", output: "",
+        XCTAssertEqual(ModelRequest(model: "seedvr2", variant: nil, input: "", output: "",
                                      format: "tiff16", quality: nil, scale: 1, seed: 0,
                                      colourFix: nil, region: nil, tile: nil,
                                      weights: .init(dit: "", vae: "", textPos: "")).imageFormat, .tiff16)
-        let jpeg = EngineRequest(model: "seedvr2", variant: nil, input: "", output: "",
+        let jpeg = ModelRequest(model: "seedvr2", variant: nil, input: "", output: "",
                                  format: "jpeg", quality: 0.5, scale: 1, seed: 0,
                                  colourFix: nil, region: nil, tile: nil,
                                  weights: .init(dit: "", vae: "", textPos: ""))
         XCTAssertEqual(jpeg.imageFormat, .jpeg(quality: 0.5))
-        let heic = EngineRequest(model: "seedvr2", variant: nil, input: "", output: "",
+        let heic = ModelRequest(model: "seedvr2", variant: nil, input: "", output: "",
                                  format: "heic", quality: nil, scale: 1, seed: 0,
                                  colourFix: nil, region: nil, tile: nil,
                                  weights: .init(dit: "", vae: "", textPos: ""))
@@ -104,7 +104,7 @@ final class EngineRequestParsingTests: MLXTestCase {
             $0.removeValue(forKey: "region")
             $0.removeValue(forKey: "tile")
         }
-        let r = try EngineRequest.parse(json)
+        let r = try ModelTestSupport.parseFlat(json)
         XCTAssertNil(r.variant)
         XCTAssertEqual(r.resolvedVariant, "3b")
         XCTAssertNil(r.quality)
@@ -119,11 +119,11 @@ final class EngineRequestParsingTests: MLXTestCase {
 
     func testAllVariantsAndScales() throws {
         for v in ["3b", "7b", "7b_sharp"] {
-            let r = try EngineRequest.parse(baseJSON { $0["variant"] = v })
+            let r = try ModelTestSupport.parseFlat(baseJSON { $0["variant"] = v })
             XCTAssertEqual(r.resolvedVariant, v)
         }
         for s in 1...4 {
-            let r = try EngineRequest.parse(baseJSON { $0["scale"] = s })
+            let r = try ModelTestSupport.parseFlat(baseJSON { $0["scale"] = s })
             XCTAssertEqual(r.scale, s)
         }
     }
@@ -204,14 +204,14 @@ final class EngineRequestParsingTests: MLXTestCase {
 
     func testOutputSizeAndTilePlan() throws {
         // Whole image: 512x384 source at scale 2 -> 1024x768, tileSize 0 within budget -> 1 tile.
-        let whole = try EngineRequest.parse(baseJSON())
+        let whole = try ModelTestSupport.parseFlat(baseJSON())
         let (w, h) = try whole.outputSize(sourceWidth: 512, sourceHeight: 384)
         XCTAssertEqual(w, 1024)
         XCTAssertEqual(h, 768)
         XCTAssertEqual(try whole.tilePlan(sourceWidth: 512, sourceHeight: 384).count, 1)
 
         // Region in SOURCE pixels: output = region x scale, exactly.
-        let region = try EngineRequest.parse(baseJSON {
+        let region = try ModelTestSupport.parseFlat(baseJSON {
             $0["region"] = ["x": 10, "y": 20, "w": 100, "h": 50]
         })
         let (rw, rh) = try region.outputSize(sourceWidth: 512, sourceHeight: 384)
@@ -219,7 +219,7 @@ final class EngineRequestParsingTests: MLXTestCase {
         XCTAssertEqual(rh, 100)
 
         // Region clamped at the far border: x 460 w 100 on a 512-wide source -> 52 px -> 104 at x2.
-        let clamped = try EngineRequest.parse(baseJSON {
+        let clamped = try ModelTestSupport.parseFlat(baseJSON {
             $0["region"] = ["x": 460, "y": 0, "w": 100, "h": 384]
         })
         let (cw, _) = try clamped.outputSize(sourceWidth: 512, sourceHeight: 384)
@@ -227,7 +227,7 @@ final class EngineRequestParsingTests: MLXTestCase {
 
         // tileSize forces tiling even inside the budget: 1024x768 at tile 256 ->
         // per axis n = ceil((L-128)/128) = 7 and 5 -> 35 tiles.
-        let tiled = try EngineRequest.parse(baseJSON { $0["tile"] = ["size": 256] })
+        let tiled = try ModelTestSupport.parseFlat(baseJSON { $0["tile"] = ["size": 256] })
         XCTAssertEqual(try tiled.tilePlan(sourceWidth: 512, sourceHeight: 384).count, 35)
     }
 }

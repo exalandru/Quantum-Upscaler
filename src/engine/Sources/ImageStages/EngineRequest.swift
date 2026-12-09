@@ -2,12 +2,13 @@ import Foundation
 import Imaging
 import SeedVR2MLX
 
-/// The PROTOCOL `request` object (`src/engine/PROTOCOL.md`), all fields, Codable.
+/// ONE stage's flat request: the shared fields (`input`, `output`, `format`, `quality`, `region`) plus the stage's own model fields.
+/// The runners take this shape; `EngineRequest.modelRequest(forStage:)` builds it from a chain request. Not a wire format.
 ///
 /// Defaults when a field is absent: `variant` "3b" (seedvr2 only), `format` "png",
 /// `quality` 0.92, `colourFix` true, `region` nil, `tile` {"size": 0}.
 /// `weights` holds absolute file paths only (see `Weights`); the engine never guesses.
-public struct EngineRequest: Codable, Sendable, Equatable {
+public struct ModelRequest: Codable, Sendable, Equatable {
     /// The weight FILES of the model, one field per logical path of its published layout (QuantumStore blob URLs, which have
     /// no extension; the engine never opens a folder or a sibling manifest). All absolute paths.
     ///  - seedvr2: `dit`, `vae`, `textPos` + the DiT quantisation `bits` (4 | 6 | 8) and `groupSize` (from the job, as for video)
@@ -127,24 +128,7 @@ public struct EngineRequestError: Error, CustomStringConvertible, Equatable {
     public var description: String { "[\(code)] \(message)" }
 }
 
-public extension EngineRequest {
-    /// Parse + validate one PROTOCOL request object. Validation happens BEFORE any weight loading.
-    ///
-    /// `bad_request`: bad JSON/shape, unknown model, `drct`/`vosr` ("model not available in this
-    /// build"), missing input file, scale not in 1...4, variant not in 3b/7b/7b_sharp, format not
-    /// in png/tiff16/jpeg/heic/jp2, quality outside 0...1, region w or h <= 0, non-absolute paths.
-    /// `missing_weights`: any weight path does not exist on disk.
-    static func parse(_ json: Data) throws -> EngineRequest {
-        let r: EngineRequest
-        do {
-            r = try JSONDecoder().decode(EngineRequest.self, from: json)
-        } catch {
-            throw EngineRequestError(code: "bad_request", message: "invalid request JSON: \(error)")
-        }
-        try r.validate()
-        return r
-    }
-
+public extension ModelRequest {
     /// Hone parameter ranges (see `EngineRequest.Hone`); a `bad_request` names the field.
     func validateHone(_ h: Hone) throws {
         func bad(_ m: String) -> EngineRequestError { EngineRequestError(code: "bad_request", message: m) }
@@ -163,6 +147,7 @@ public extension EngineRequest {
     /// Output-pixel tile overlap of the model (DRCT 64 and VOSR 128 output px; SeedVR2 128).
     var tileOverlap: Int { model == "drct" ? DRCTImageRunner.tileOverlap : VOSRImageRunner.tileOverlap }
 
+    /// Per-stage validation (called by `EngineRequest.validate` for every stage, before any weight loading).
     func validate() throws {
         func bad(_ m: String) -> EngineRequestError { EngineRequestError(code: "bad_request", message: m) }
         var scaleSet: [Int]
@@ -251,9 +236,9 @@ public extension EngineRequest {
     }
 }
 
-/// Bridge from a validated `EngineRequest` to the B1c runner request. Weight URLs come from the
+/// Bridge from a validated `ModelRequest` to the B1c runner request. Weight URLs come from the
 /// request only (the engine never guesses paths).
-public extension EngineRequest {
+public extension ModelRequest {
     func seedVR2Request(inputURL: URL, outputURL: URL) -> SeedVR2ImageRequest {
         SeedVR2ImageRequest(model: resolvedVariant,
                             input: inputURL, output: outputURL,
@@ -265,5 +250,140 @@ public extension EngineRequest {
                             vae: URL(fileURLWithPath: weights.vae ?? ""),
                             textPos: URL(fileURLWithPath: weights.textPos ?? ""),
                             bits: weights.bits ?? 0, groupSize: weights.groupSize ?? 0)
+    }
+}
+// MARK: - The chain request
+
+/// The PROTOCOL `request` object (`src/engine/IMAGE-PROTOCOL.md`): one source picture through a chain of 1 ... 4 stages.
+/// Defaults when a field is absent: `format` "png", `quality` 0.92, per stage as `ModelRequest` (`variant` "3b", `colourFix` true,
+/// `tile` {"size": 0}) and `mix` 1.
+public struct EngineRequest: Codable, Sendable, Equatable {
+    public typealias Weights = ModelRequest.Weights
+    public typealias Hone = ModelRequest.Hone
+    public typealias Region = ModelRequest.Region
+    public typealias TileSpec = ModelRequest.TileSpec
+
+    /// One stage: today's per-model fields plus `mix`.
+    public struct Stage: Codable, Sendable, Equatable {
+        public var model: String
+        public var variant: String?
+        public var scale: Int
+        public var seed: UInt64?
+        public var colourFix: Bool?
+        public var tile: TileSpec?
+        public var hone: Hone?
+        public var weights: Weights
+        /// 0...1, default 1 (the stage's output only). Absent or 1 on stage 1.
+        public var mix: Double?
+
+        public init(model: String, variant: String? = nil, scale: Int, seed: UInt64? = nil, colourFix: Bool? = nil,
+                    tile: TileSpec? = nil, hone: Hone? = nil, weights: Weights, mix: Double? = nil) {
+            self.model = model; self.variant = variant; self.scale = scale; self.seed = seed; self.colourFix = colourFix
+            self.tile = tile; self.hone = hone; self.weights = weights; self.mix = mix
+        }
+        public var resolvedMix: Double { mix ?? 1 }
+        /// The seed `done.seeds` reports: only seedvr2 and vosr use one.
+        public var reportedSeed: UInt64? { model == "seedvr2" || model == "vosr" ? seed : nil }
+    }
+
+    public static let maxStages = 4
+
+    public var input: String
+    public var output: String
+    public var format: String
+    public var quality: Double?
+    /// Source pixels; applies to stage 1 only.
+    public var region: Region?
+    /// Directory for `stage-<k>.tif` (16-bit TIFF, k = 1 ... n-1).
+    public var keepStages: String?
+    public var stages: [Stage]
+
+    public init(input: String, output: String, format: String, quality: Double? = nil, region: Region? = nil,
+                keepStages: String? = nil, stages: [Stage]) {
+        self.input = input; self.output = output; self.format = format; self.quality = quality
+        self.region = region; self.keepStages = keepStages; self.stages = stages
+    }
+
+    /// The output file's format (validated first).
+    public var imageFormat: ImageFormat { flatRequest(for: stages[0]).imageFormat }
+
+    private func flatRequest(for s: Stage, region: Region? = nil) -> ModelRequest {
+        ModelRequest(model: s.model, variant: s.variant, input: input, output: output, format: format, quality: quality,
+                     scale: s.scale, seed: s.seed, colourFix: s.colourFix, region: region, tile: s.tile,
+                     weights: s.weights, hone: s.hone)
+    }
+
+    /// The flat request the runner of stage `index` (0-based) takes. Only stage 1 carries the region.
+    public func modelRequest(forStage index: Int) -> ModelRequest {
+        flatRequest(for: stages[index], region: index == 0 ? region : nil)
+    }
+
+    /// Geometry of one stage: the size it reads, the size it writes and its tile count (in the model's tile space).
+    public struct StagePlan: Sendable, Equatable {
+        public var inputWidth: Int, inputHeight: Int
+        public var width: Int, height: Int
+        public var tiles: Int
+    }
+
+    /// The whole chain's geometry: `width`/`height` = the FINAL size (source or region x product of the scales).
+    public struct ChainPlan: Sendable, Equatable {
+        public var stages: [StagePlan]
+        public var width: Int { stages.last?.width ?? 0 }
+        public var height: Int { stages.last?.height ?? 0 }
+        public var totalTiles: Int { stages.reduce(0) { $0 + $1.tiles } }
+    }
+
+    /// Plan from the source picture's size (no weights touched). Throws for a region that is empty after clamping.
+    public func plan(sourceWidth: Int, sourceHeight: Int) throws -> ChainPlan {
+        var out: [StagePlan] = []
+        var w = sourceWidth, h = sourceHeight
+        for k in stages.indices {
+            let m = modelRequest(forStage: k)
+            let (ow, oh) = try m.outputSize(sourceWidth: w, sourceHeight: h)
+            let tiles = try m.tilePlan(sourceWidth: w, sourceHeight: h).count
+            let rect = try SeedVR2ImageRunner.clampedRegionRect(width: w, height: h, region: m.regionTile)
+            out.append(StagePlan(inputWidth: rect.w, inputHeight: rect.h, width: ow, height: oh, tiles: tiles))
+            w = ow; h = oh
+        }
+        return ChainPlan(stages: out)
+    }
+}
+
+public extension EngineRequest {
+    /// Parse + validate one PROTOCOL request object. Validation happens BEFORE any weight loading.
+    ///
+    /// `bad_request`: bad JSON/shape, 0 or more than 4 stages, `mix` outside 0...1 or on stage 1, a non-absolute `keepStages`, every
+    /// per-stage rule of `ModelRequest.validate` (named `stages[k]: ...`), format, quality, region, missing input file, non-absolute paths.
+    /// `missing_weights`: any weight path of any stage does not exist on disk.
+    static func parse(_ json: Data) throws -> EngineRequest {
+        let r: EngineRequest
+        do {
+            r = try JSONDecoder().decode(EngineRequest.self, from: json)
+        } catch {
+            throw EngineRequestError(code: "bad_request", message: "invalid request JSON: \(error)")
+        }
+        try r.validate()
+        return r
+    }
+
+    func validate() throws {
+        func bad(_ m: String) -> EngineRequestError { EngineRequestError(code: "bad_request", message: m) }
+        guard (1...Self.maxStages).contains(stages.count) else {
+            throw bad("stages must hold 1 to \(Self.maxStages) entries (got \(stages.count))")
+        }
+        for (k, s) in stages.enumerated() {
+            let m = s.resolvedMix
+            guard m.isFinite, (0...1).contains(m) else { throw bad("stages[\(k + 1)]: mix must be within 0...1 (got \(m))") }
+            if k == 0, m != 1 { throw bad("stages[1]: mix must be absent or 1 on the first stage (got \(m))") }
+        }
+        if let dir = keepStages, !(dir as NSString).isAbsolutePath { throw bad("keepStages must be an absolute path (got '\(dir)')") }
+        // global fields first (as the single-model request did), then every stage with its own rules
+        for k in stages.indices {
+            do {
+                try modelRequest(forStage: k).validate()
+            } catch let e as EngineRequestError {
+                throw EngineRequestError(code: e.code, message: "stages[\(k + 1)]: \(e.message)")
+            }
+        }
     }
 }
