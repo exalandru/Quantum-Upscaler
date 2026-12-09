@@ -55,13 +55,21 @@ public final class HoneImageRunner: @unchecked Sendable {
         }
 
         let src = try TiledImageSupport.readSource(r)
+        let auto = Self.autoValues(src)
         let image = try enhance(r, src: src, cancel: cancel, progress: progress)
         try cancel.check()
         let tw = src.width * r.scale, th = src.height * r.scale
         try TiledImageSupport.write(image, width: tw, height: th, source: src.decoded, r: r)
         let peak = Memory.peakMemory
         Memory.clearCache()
-        return RunResult(width: tw, height: th, seconds: Date().timeIntervalSince(started), peakGB: Double(peak) / 1e9)
+        return RunResult(width: tw, height: th, seconds: Date().timeIntervalSince(started), peakGB: Double(peak) / 1e9,
+                         estimates: ["noise": auto.noise, "details": auto.details, "sharpen": auto.sharpen])
+    }
+
+    /// The auto values of the WHOLE picture, also for a preview region: a region must render as the same part of the full job.
+    static func autoValues(_ src: TiledImageSupport.Source) -> HoneMath.Values {
+        let d = src.decoded
+        return HoneMath.estimate(frames: [HoneFrame.unitSamples(rgb48: d.rgb48)], width: d.width, height: d.height).auto
     }
 
     /// The picture's restored result, [th, tw, 3] float32 in 0...1 (what `run` writes). Loads or reuses the resident network.
@@ -70,9 +78,8 @@ public final class HoneImageRunner: @unchecked Sendable {
         let hone = r.hone ?? EngineRequest.Hone()
         let W = src.width, H = src.height, tw = W * r.scale, th = H * r.scale
 
-        // the auto values come from the picture itself: one frame, as HoneStage estimates on its sampled frames
-        let est = HoneMath.estimate(frames: [HoneFrame.unitSamples(rgb48: src.rgb48)], width: W, height: H)
-        let values = try HoneMath.resolveValues(mode: hone.mode ?? "auto", params: Self.params(hone), auto: est.auto)
+        // the auto values come from the whole picture (one frame, as HoneStage estimates on its sampled frames)
+        let values = try HoneMath.resolveValues(mode: hone.mode ?? "auto", params: Self.params(hone), auto: Self.autoValues(src))
 
         try cancel.check()
         let dni = HoneMath.dniWeight(noise: values.noise)

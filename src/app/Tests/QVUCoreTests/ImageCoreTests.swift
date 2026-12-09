@@ -217,6 +217,8 @@ final class ImageCoreTests: XCTestCase {
         XCTAssertEqual(ImageProtocol.parse(#"{"event":"progress","id":"a","tile":3,"tiles":6,"phase":"dit","fraction":0.4}"#), .progress(phase: "dit", done: 3, total: 6, file: nil))
         XCTAssertEqual(ImageProtocol.parse(#"{"event":"done","id":"a","output":"/o.png","width":64,"height":48,"seconds":1.5,"peakGB":9.8,"seed":3}"#),
                        .done(frames: 1, width: 64, height: 48, seconds: 1.5, peakGB: 9.8, estimates: nil))
+        XCTAssertEqual(ImageProtocol.parse(#"{"event":"done","id":"a","output":"/o.png","width":64,"height":48,"seconds":1,"peakGB":1,"estimates":{"noise":0.3,"details":0.25,"sharpen":0.1}}"#),
+                       .done(frames: 1, width: 64, height: 48, seconds: 1, peakGB: 1, estimates: ["noise": 0.3, "details": 0.25, "sharpen": 0.1]))
         XCTAssertEqual(ImageProtocol.parse(#"{"event":"error","id":"a","message":"boom","code":"io"}"#), .error(message: "boom"))
         XCTAssertNil(ImageProtocol.parse("library noise")); XCTAssertNil(ImageProtocol.parse(#"{"event":"ready","pid":1,"version":"x"}"#))
     }

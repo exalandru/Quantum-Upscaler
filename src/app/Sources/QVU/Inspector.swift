@@ -453,15 +453,13 @@ struct HoneSliders: View {
     @Binding var params: HoneParams
     var labelWidth: CGFloat = 72
     var estimates: [String: Double]? = nil
-    /// Image mode: in Auto the sliders rest at the stored values (the mockup); video rests at 0 until a run measured an estimate.
-    var autoRestsAtValue = false
     var body: some View {
         ForEach([("Noise", \HoneParams.noise, "noise"), ("Details", \HoneParams.details, "details"), ("Sharpen", \HoneParams.sharpen, "sharpen")], id: \.0) { item in
             let auto = params.mode == .auto
-            let shown: Double = auto ? (estimates?[item.2] ?? (autoRestsAtValue ? params[keyPath: item.1] : 0)) : params[keyPath: item.1]
+            let shown: Double = auto ? (estimates?[item.2] ?? 0) : params[keyPath: item.1]
             let hasEstimate = estimates != nil
             SliderRow(label: item.0, labelWidth: labelWidth, value: Binding(get: { shown }, set: { params[keyPath: item.1] = $0 }), range: -1...1,
-                      text: autoRestsAtValue ? String(format: "%.2f", shown) : (hasEstimate || !auto ? (auto ? "auto " : "") + String(format: "%.2f", shown) : "auto"), auto: auto)
+                      text: (hasEstimate || !auto ? (auto ? "auto " : "") + String(format: "%.2f", shown) : "auto"), auto: auto)
         }
     }
 }

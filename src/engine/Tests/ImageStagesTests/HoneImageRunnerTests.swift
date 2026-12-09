@@ -181,6 +181,23 @@ final class HoneImageRunnerTests: MLXTestCase {
         }
     }
 
+    /// The done estimates are the whole picture's, also for a region: a preview region renders as the same part of the full job.
+    func testEstimatesComeFromTheWholePictureAlsoForARegion() throws {
+        let w = try installedWeights()
+        _ = try writePicture()
+        let runner = HoneImageRunner()
+        defer { runner.unload() }
+        let full = try runner.run(try request(scale: 1, output: dir.appendingPathComponent("est-full.png").path, weights: w),
+                                  cancel: CancelToken()) { _ in }
+        var region = try request(scale: 1, output: dir.appendingPathComponent("est-region.png").path, weights: w)
+        region.region = .init(x: 0, y: 0, w: 16, h: 16)
+        let part = try runner.run(region, cancel: CancelToken()) { _ in }
+        XCTAssertEqual(part.width, 16)
+        XCTAssertNotNil(full.estimates)
+        XCTAssertEqual(Set(full.estimates?.keys.map { $0 } ?? []), ["noise", "details", "sharpen"])
+        XCTAssertEqual(part.estimates, full.estimates)
+    }
+
     func testProgressCountsTheNetworkTiles() throws {
         let w = try installedWeights()
         _ = try writePicture()

@@ -73,6 +73,8 @@ final class ImageSession {
     /// Viewport centre in normalised source coordinates; the navigator drags it and the preview region follows it.
     var viewCenter = CGPoint(x: 0.5, y: 0.5) { didSet { if viewCenter != oldValue { schedulePreview() } } }
     private(set) var previewState: ImagePreviewState = .idle
+    /// Hone's auto values per open image (`OpenImage.id`), from the last preview render of that image; the Auto sliders show them.
+    private(set) var honeEstimates: [String: [String: Double]] = [:]
     var viewportSize = CGSize(width: 714, height: 574)
 
     /// Shown in the status bar for a few seconds (unreadable files, preset errors).
@@ -288,12 +290,13 @@ final class ImageSession {
         guard isCurrentInstalled else { previewState = .notInstalled; return }
         guard !queue.running else { previewState = .paused; return }     // the queue job holds the GPU; the view asks again when it stops
         previewState = .rendering
-        let url = c.url, s = settings
+        let url = c.url, s = settings, imageID = c.id
         previewTask = Task { [weak self] in
             do { try await Task.sleep(nanoseconds: 350_000_000) } catch { return }
             guard let self else { return }
             do {
                 let r = try await self.renderer.render(source: url, settings: s, region: region)
+                if let est = r.estimates { self.honeEstimates[imageID] = est }
                 if Task.isCancelled { return }
                 self.previewState = .ready(r.file, r.seconds, r.region)
             } catch is CancellationError {

@@ -107,7 +107,8 @@ public enum ImageProtocol {
             return .progress(phase: o["phase"] as? String ?? "tile", done: t, total: max(1, n), file: nil)
         case "done":
             guard let w = int("width"), let h = int("height") else { return nil }
-            return .done(frames: 1, width: w, height: h, seconds: dbl("seconds") ?? 0, peakGB: dbl("peakGB") ?? 0, estimates: nil)
+            return .done(frames: 1, width: w, height: h, seconds: dbl("seconds") ?? 0, peakGB: dbl("peakGB") ?? 0,
+                         estimates: (o["estimates"] as? [String: Any])?.compactMapValues { ($0 as? NSNumber)?.doubleValue })
         case "error":
             return .error(message: o["message"] as? String ?? "unknown error")
         default:

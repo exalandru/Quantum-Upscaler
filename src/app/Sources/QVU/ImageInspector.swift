@@ -179,7 +179,7 @@ struct ImageInspectorView: View {
     }
 
     @ViewBuilder var honeBody: some View {
-        HoneSliders(params: bi.settings.hone, estimates: nil, autoRestsAtValue: true)
+        HoneSliders(params: bi.settings.hone, estimates: img.current.flatMap { img.honeEstimates[$0.id] })
         if img.settings.hone.mode == .auto {
             Hint(text: "Auto reads the picture and sets these; Relative offsets them, Manual frees them.").lineSpacing(2)
         }

@@ -57,6 +57,8 @@ ICC profile (8-bit sources) or is tagged sRGB; 16-bit TIFF keeps 16 bits per cha
 {"event":"cancelled","id":"…"}
 ```
 On cancel or error no `<output>` and no `.part` file remains.
+A hone `done` also carries `"estimates":{"noise":n,"details":d,"sharpen":s}`: the auto values of the WHOLE picture (a preview
+region uses them too, so it renders as the same part of the full job).
 
 Phases: seedvr2 `encode|dit|decode`; drct `model`; vosr `encode|dino|dit|decode`; hone `model`. `tile` is the 1-based output tile.
 A hone request's tiles are the network's 320 px source tiles (`started.tiles` = their count, one per tile of the picture's grid).

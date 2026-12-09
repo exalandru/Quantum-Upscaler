@@ -11,6 +11,8 @@ public struct ImagePreviewResult: Equatable, Sendable {
     public var region: ImageRegion
     /// True when an identical preview (same source, region, seed, settings) was already on disk: the engine did not run.
     public var cached: Bool
+    /// Hone: the auto values the engine estimated on the whole picture (noise, details, sharpen); nil for the other models.
+    public var estimates: [String: Double]? = nil
 }
 
 /// The "Preview region" renderer: a ≤ 512×512 source region through the selected model on a persistent `qvu-engine image --serve`, so
@@ -68,8 +70,10 @@ public final class ImagePreviewRenderer: @unchecked Sendable {
         let hash = Self.cacheKey(source: source, region: r, seed: seed, settings: s)
         let out = dir.appendingPathComponent("\(hash).png")
         let scale = s.validScale
+        let estimatesURL = dir.appendingPathComponent("\(hash).estimates.json")
         if FileManager.default.fileExists(atPath: out.path) {
-            return ImagePreviewResult(file: out, width: r.w * scale, height: r.h * scale, seconds: 0, region: r, cached: true)
+            let est = (try? Data(contentsOf: estimatesURL)).flatMap { try? JSONDecoder().decode([String: Double].self, from: $0) }
+            return ImagePreviewResult(file: out, width: r.w * scale, height: r.h * scale, seconds: 0, region: r, cached: true, estimates: est)
         }
 
         await models.reload()
@@ -89,14 +93,15 @@ public final class ImagePreviewRenderer: @unchecked Sendable {
             // The server now has these weights loaded: its lease replaces the previous warm one and lives as long as the server.
             if server.isRunning { if await warm.adopt(held, modelIds: need.modelIds, epoch: epoch) { lease = nil } }
             if result.cancelled { throw CancellationError() }
-            guard case .done(_, let w, let h, let secs, _, _)? = result.done, result.exitCode == 0 else {
+            guard case .done(_, let w, let h, let secs, _, let est)? = result.done, result.exitCode == 0 else {
                 throw StepFailure(message: FailureLabel.describe(exitCode: result.exitCode, signal: result.signal, lastError: result.lastError, logTail: "",
                                                                  peakGB: 0, ramGB: MemoryModel.physicalMemoryGB, jetsamEntry: false))
             }
             guard FileManager.default.fileExists(atPath: out.path) else { throw StepFailure(message: "Preview image was not written") }
             try? FileManager.default.removeItem(at: requestURL)
             await lease?.release()
-            return ImagePreviewResult(file: out, width: w, height: h, seconds: secs, region: r, cached: false)
+            if let est, let data = try? JSONEncoder().encode(est) { try? JobStore.atomicWrite(data, to: estimatesURL) }
+            return ImagePreviewResult(file: out, width: w, height: h, seconds: secs, region: r, cached: false, estimates: est)
         } catch {
             await lease?.release()
             throw error

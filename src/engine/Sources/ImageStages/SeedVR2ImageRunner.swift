@@ -45,9 +45,11 @@ public struct RunResult: Sendable {
     public var height: Int
     public var seconds: Double
     public var peakGB: Double
+    /// Hone: the auto values estimated on the whole picture (noise, details, sharpen), shown by the app's Auto sliders.
+    public var estimates: [String: Double]?
 
-    public init(width: Int, height: Int, seconds: Double, peakGB: Double) {
-        self.width = width; self.height = height; self.seconds = seconds; self.peakGB = peakGB
+    public init(width: Int, height: Int, seconds: Double, peakGB: Double, estimates: [String: Double]? = nil) {
+        self.width = width; self.height = height; self.seconds = seconds; self.peakGB = peakGB; self.estimates = estimates
     }
 }
 

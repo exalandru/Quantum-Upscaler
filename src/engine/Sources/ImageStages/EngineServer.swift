@@ -433,6 +433,7 @@ public final class EngineServer: @unchecked Sendable {
                                         "height": result.height, "seconds": result.seconds,
                                         "peakGB": result.peakGB]
             if let seed = r.seed, r.model != "drct", r.model != "hone" { extra["seed"] = seed }
+            if let est = result.estimates { extra["estimates"] = est }
             emitTerminal(id, "done", extra: extra)
         } catch {
             if token.isCancelled || (error as? EngineError)?.isCancelled == true {
