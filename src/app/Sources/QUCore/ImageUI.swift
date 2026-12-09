@@ -108,9 +108,22 @@ public enum ImageUIRules {
             maxH = min(maxH, max(32, Int(viewportHeight * 0.8 / z)))
         }
         let w = min(maxW, sourceWidth), h = min(maxH, sourceHeight)
+        // At 100 / 200 % the region follows the centre the stage really shows (see `clampedCenter`); at Fit the navigator centre as is.
+        let centerX = zoom == nil ? centerX : clampedCenter(centerX, sourcePixels: sourceWidth, zoom: zoom, boxPoints: viewportWidth)
+        let centerY = zoom == nil ? centerY : clampedCenter(centerY, sourcePixels: sourceHeight, zoom: zoom, boxPoints: viewportHeight)
         let x = max(0, min(sourceWidth - w, Int(centerX * Double(sourceWidth)) - w / 2))
         let y = max(0, min(sourceHeight - h, Int(centerY * Double(sourceHeight)) - h / 2))
         return ImageRegion(x: x, y: y, w: w, h: h)
+    }
+
+    /// The view centre actually shown at a zoom factor (normalised source coordinates): on an axis where the zoomed picture is no wider
+    /// (taller) than the box it is centred; otherwise the centre is kept far enough from the edges that the box never shows empty space.
+    public static func clampedCenter(_ center: Double, sourcePixels: Int, zoom: Double?, boxPoints: Double) -> Double {
+        guard let z = zoom else { return 0.5 }
+        let disp = Double(sourcePixels) * z
+        guard disp > boxPoints, disp > 0 else { return 0.5 }
+        let half = boxPoints / 2 / disp
+        return min(1 - half, max(half, center))
     }
 
     /// The ×2 alternative of a large output (the yellow note names its size).

@@ -118,4 +118,21 @@ final class ImageUITests: XCTestCase {
         XCTAssertEqual(FileRouting.toast(videos: 1, images: 3), "1 video opened in Video · 3 images opened in Image")
         XCTAssertNil(FileRouting.toast(videos: 0, images: 0))
     }
+
+    func testClampedCenterCentresASmallPictureAndKeepsALargeOneInside() {
+        // 600 px at 200 % = 1200 pt in a 574 pt box: the centre stays within 574/2/1200 of each edge.
+        XCTAssertEqual(ImageUIRules.clampedCenter(0.1, sourcePixels: 600, zoom: 2, boxPoints: 574), 287.0 / 1200, accuracy: 1e-9)
+        XCTAssertEqual(ImageUIRules.clampedCenter(0.95, sourcePixels: 600, zoom: 2, boxPoints: 574), 1 - 287.0 / 1200, accuracy: 1e-9)
+        XCTAssertEqual(ImageUIRules.clampedCenter(0.4, sourcePixels: 600, zoom: 2, boxPoints: 574), 0.4, accuracy: 1e-9)
+        // 250 px at 200 % = 500 pt in a 574 pt box: centred, whatever the navigator says (the bug: empty space above the picture).
+        XCTAssertEqual(ImageUIRules.clampedCenter(0.2, sourcePixels: 250, zoom: 2, boxPoints: 574), 0.5)
+        XCTAssertEqual(ImageUIRules.clampedCenter(0.2, sourcePixels: 250, zoom: nil, boxPoints: 574), 0.5)
+    }
+
+    func testPreviewRegionFollowsTheShownCentreWhenZoomed() {
+        // 2000×300 at 200 %: 600 pt tall in a 574 pt box, so a centre at the top edge is shown as 287/600.
+        let r = ImageUIRules.previewRegion(sourceWidth: 2000, sourceHeight: 300, centerX: 0.5, centerY: 0, zoom: 2, viewportWidth: 714, viewportHeight: 574)
+        let shownY = Int(287.0 / 600 * 300)
+        XCTAssertEqual(r.y, max(0, shownY - r.h / 2))
+    }
 }

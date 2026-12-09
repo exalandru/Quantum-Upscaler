@@ -60,6 +60,7 @@ struct ImageStageView: View {
             .coordinateSpace(name: "imagestage")
             .animation(.easeOut(duration: 0.2), value: app.toast)
             .clipShape(RoundedRectangle(cornerRadius: Theme.radiusXl))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.radiusXl))
             .shadow(color: .black.opacity(0.6), radius: 12, y: 8)
             .onAppear { img.viewportSize = g.size }
             .onChange(of: g.size) { _, s in img.viewportSize = s }
@@ -116,7 +117,8 @@ struct ImageStageView: View {
             if let z = img.zoom.factor { return CGSize(width: CGFloat(c.probe.width) * z, height: CGFloat(c.probe.height) * z) }
             return fitSize(c, box)
         }()
-        let off = CGSize(width: (0.5 - img.viewCenter.x) * disp.width, height: (0.5 - img.viewCenter.y) * disp.height)
+        let ctr = img.shownCenter(in: box)
+        let off = CGSize(width: (0.5 - ctr.x) * disp.width, height: (0.5 - ctr.y) * disp.height)
         let mainURL: URL = { if case .job = side { return img.imageURL(for: side) ?? c.url }; return c.url }()
         let main = ThumbCache.image(mainURL, maxPixel: maxPixel)
         var patch: (image: NSImage, rect: CGRect)?
@@ -134,8 +136,9 @@ struct ImageStageView: View {
             }
             .frame(width: disp.width, height: disp.height)
             .offset(img.zoom == .fit ? .zero : off)
-        }
-        .frame(width: box.width, height: box.height).clipped()
+            .allowsHitTesting(false)      // at 100 / 200 % the picture is far larger than the stage: clipped() does not clip hits,
+        }                                 // so it would swallow clicks on the settings column and the strip
+        .frame(width: box.width, height: box.height).clipped().contentShape(Rectangle())
     }
 
     func splitHandle(_ size: CGSize) -> some View {
@@ -212,7 +215,8 @@ struct ImageStageView: View {
     func regionRect(_ c: OpenImage, _ size: CGSize) -> CGRect? {
         guard let z = img.zoom.factor, let r = img.previewRegion else { return nil }
         let dispW = CGFloat(c.probe.width) * z, dispH = CGFloat(c.probe.height) * z
-        let ox = size.width / 2 - img.viewCenter.x * dispW, oy = size.height / 2 - img.viewCenter.y * dispH
+        let ctr = img.shownCenter(in: size)
+        let ox = size.width / 2 - ctr.x * dispW, oy = size.height / 2 - ctr.y * dispH
         return CGRect(x: ox + CGFloat(r.x) * z, y: oy + CGFloat(r.y) * z, width: CGFloat(r.w) * z, height: CGFloat(r.h) * z)
     }
     func regionOutline(_ r: CGRect) -> some View {
@@ -236,7 +240,7 @@ struct ImageStageView: View {
         let navH = (navW * CGFloat(c.probe.height) / CGFloat(c.probe.width)).rounded()
         let z = img.zoom.factor ?? 1
         let vw = min(1, img.viewportSize.width / (CGFloat(c.probe.width) * z)), vh = min(1, img.viewportSize.height / (CGFloat(c.probe.height) * z))
-        let cx = img.viewCenter.x, cy = img.viewCenter.y
+        let ctr = img.shownCenter(in: img.viewportSize), cx = ctr.x, cy = ctr.y
         return VStack(spacing: 4) {
             ZStack(alignment: .topLeading) {
                 if let t = ThumbCache.image(c.url, maxPixel: 400) { Image(nsImage: t).resizable().scaledToFill().frame(width: navW, height: navH).clipped() }
@@ -247,7 +251,9 @@ struct ImageStageView: View {
             .frame(width: navW, height: navH).clipShape(RoundedRectangle(cornerRadius: 6))
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0).onChanged { v in
-                img.viewCenter = CGPoint(x: max(0, min(1, v.location.x / navW)), y: max(0, min(1, v.location.y / navH)))
+                let p = CGPoint(x: max(0, min(1, v.location.x / navW)), y: max(0, min(1, v.location.y / navH)))
+                img.viewCenter = p
+                img.viewCenter = img.shownCenter(in: img.viewportSize)   // stored as shown: no dead zone at the edges
             })
             Text("\(img.zoom.percent)% · drag to move").font(Theme.mono).foregroundStyle(Theme.faint)
         }

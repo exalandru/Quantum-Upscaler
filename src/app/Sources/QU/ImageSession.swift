@@ -251,6 +251,13 @@ final class ImageSession {
 
     // MARK: viewer
 
+    /// The centre the stage really shows in a box of `box` points (`ImageUIRules.clampedCenter` per axis).
+    func shownCenter(in box: CGSize) -> CGPoint {
+        guard let c = current else { return viewCenter }
+        return CGPoint(x: ImageUIRules.clampedCenter(viewCenter.x, sourcePixels: c.probe.width, zoom: zoom.factor, boxPoints: box.width),
+                       y: ImageUIRules.clampedCenter(viewCenter.y, sourcePixels: c.probe.height, zoom: zoom.factor, boxPoints: box.height))
+    }
+
     var previewRegion: ImageRegion? {
         guard let c = current else { return nil }
         return ImageUIRules.previewRegion(sourceWidth: c.probe.width, sourceHeight: c.probe.height, centerX: viewCenter.x, centerY: viewCenter.y,

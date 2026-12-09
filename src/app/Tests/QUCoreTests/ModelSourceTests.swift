@@ -466,7 +466,9 @@ final class NoPerAppModelCodeTests: XCTestCase {
         let e = FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil)!
         for case let u as URL in e where ["swift", "md", "json", "plist"].contains(u.pathExtension) {
             let text = try String(contentsOf: u, encoding: .utf8)
-            for (pattern, why) in forbidden where text.range(of: pattern, options: .regularExpression) != nil {
+            // The licence notices must cite the weights' source pages (CC-BY-4.0 attribution): legal text, not a download path.
+            let isNotices = u.lastPathComponent == "THIRD-PARTY-NOTICES.md"
+            for (pattern, why) in forbidden where !(isNotices && why == "a Hugging Face URL") && text.range(of: pattern, options: .regularExpression) != nil {
                 hits.append("\(u.lastPathComponent): \(why)")
             }
         }
