@@ -17,7 +17,23 @@ public final class MLXServer: @unchecked Sendable {
         public var checkInterval: Double = 5
         public var logURL: URL?
         public var environment: [String: String] = [:]
+        /// The wire dialect: the video engine's (`{"cmd":"run","id","job":<file>}`, `ProgressParser`) or the image engine's
+        /// (`ImageProtocol.serverDialect`: the request object inline, tile events).
+        public var dialect: Dialect = .video
         public init(executable: URL, logURL: URL? = nil) { self.executable = executable; self.logURL = logURL }
+    }
+
+    /// How one engine speaks over the JSON-lines pipe: the `run` command for a job file, the `cancel` command, the line parser.
+    public struct Dialect: Sendable {
+        public var runCommand: @Sendable (_ id: String, _ jobFile: URL) -> [String: Any]
+        public var cancelCommand: @Sendable (_ id: String?) -> [String: Any]
+        public var parse: @Sendable (String) -> EngineEvent?
+        public init(runCommand: @escaping @Sendable (String, URL) -> [String: Any], cancelCommand: @escaping @Sendable (String?) -> [String: Any],
+                    parse: @escaping @Sendable (String) -> EngineEvent?) {
+            self.runCommand = runCommand; self.cancelCommand = cancelCommand; self.parse = parse
+        }
+        public static let video = Dialect(runCommand: { id, file in ["cmd": "run", "id": id, "job": file.path] },
+                                          cancelCommand: { _ in ["cmd": "cancel"] }, parse: ProgressParser.parse)
     }
 
     public enum StopReason: String, Sendable { case requested, idle, died }
@@ -67,13 +83,17 @@ public final class MLXServer: @unchecked Sendable {
             pending[id] = Pending(onEvent: onEvent, finish: { cont.resume(returning: $0) },
                                   result: EngineResult(exitCode: -1, terminatedBySignal: false, signal: nil, pid: p, done: nil, lastError: nil))
             lock.unlock()
-            let req: [String: Any] = ["cmd": "run", "id": id, "job": jobJSON.path]
+            let req = config.dialect.runCommand(id, jobJSON)
             if !send(req) { fail(id: id, message: "MLX server is not accepting requests") }
         }
     }
 
     /// Cooperative cancel of the running request (between slices / tiles / blocks); the models stay loaded.
-    public func cancel() { _ = send(["cmd": "cancel"]) }
+    public func cancel() {
+        lock.lock(); let ids = Array(pending.keys); lock.unlock()
+        if ids.isEmpty { _ = send(config.dialect.cancelCommand(nil)) }
+        for id in ids { _ = send(config.dialect.cancelCommand(id)) }
+    }
 
     /// Ends the process: a quit request, then SIGTERM/SIGKILL to its process group if it lingers.
     public func stop(reason: StopReason = .requested) {
@@ -186,7 +206,7 @@ public final class MLXServer: @unchecked Sendable {
         guard let id = obj["id"] as? String else { return }       // "ready" and untagged lines
         lock.lock(); let p = pending[id]; lock.unlock()
         guard var pend = p else { return }                         // a stale request (cancelled earlier)
-        let ev = ProgressParser.parse(line)
+        let ev = config.dialect.parse(line)
         if let ev { pend.onEvent(ev) }
         switch kind {
         case "done":

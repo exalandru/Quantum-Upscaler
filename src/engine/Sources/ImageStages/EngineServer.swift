@@ -24,10 +24,13 @@ public protocol EngineOutput: Sendable {
 /// Production stdout writer: one line + "\n", flushed. Thread-safe.
 public final class StdioOutput: EngineOutput, @unchecked Sendable {
     private let lock = NSLock()
-    public init() {}
+    private let handle: FileHandle
+    /// `handle` = the protocol channel. In `qvu-engine`, fd 1 is redirected to stderr at start-up (`EventSink.standard()`), so
+    /// the caller passes the saved original stdout (`events.channel`); writing to `FileHandle.standardOutput` would land in the log.
+    public init(handle: FileHandle = .standardOutput) { self.handle = handle }
     public func write(_ line: String) {
         lock.lock(); defer { lock.unlock() }
-        FileHandle.standardOutput.write(Data((line + "\n").utf8))
+        handle.write(Data((line + "\n").utf8))
     }
 }
 
@@ -429,7 +432,7 @@ public final class EngineServer: @unchecked Sendable {
             var extra: [String: Any] = ["output": r.output, "width": result.width,
                                         "height": result.height, "seconds": result.seconds,
                                         "peakGB": result.peakGB]
-            if let seed = r.seed, r.model != "drct" { extra["seed"] = seed }
+            if let seed = r.seed, r.model != "drct", r.model != "hone" { extra["seed"] = seed }
             emitTerminal(id, "done", extra: extra)
         } catch {
             if token.isCancelled || (error as? EngineError)?.isCancelled == true {

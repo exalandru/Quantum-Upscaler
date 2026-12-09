@@ -130,7 +130,7 @@ if args.first == "image" {
             idleExit = seconds
             rest.removeFirst(2)
         }
-        let server = EngineServer(input: StdinLineInput(), output: StdioOutput(), runner: ModelRouter(),
+        let server = EngineServer(input: StdinLineInput(), output: StdioOutput(handle: events.channel), runner: ModelRouter(),
                                   config: EngineServer.Config(idleExitSeconds: idleExit))
         exit(server.run())
     case "--run":
@@ -140,7 +140,7 @@ if args.first == "image" {
         let command = #"{"cmd":"run","id":"run","request":"# + String(decoding: requestData, as: UTF8.self) + "}"
         let input = ScriptedInput()
         input.push(command)
-        let server = EngineServer(input: input, output: StdioOutput(), runner: ModelRouter(),
+        let server = EngineServer(input: input, output: StdioOutput(handle: events.channel), runner: ModelRouter(),
                                   config: EngineServer.Config(exitAfterFirstTerminal: true))
         let doneFlag = TerminalFlag()
         server.onTerminal = { _, event in doneFlag.set(event == "done") }
@@ -152,7 +152,7 @@ if args.first == "image" {
 }
 
 if args.first == "convert", args.count > 1, ["drct", "vosr"].contains(args[1]) {
-    exit(EngineConvert.run(arguments: Array(args.dropFirst(1)), output: StdioOutput()))
+    exit(EngineConvert.run(arguments: Array(args.dropFirst(1)), output: StdioOutput(handle: events.channel)))
 }
 
 if args.first == "convert" {

@@ -109,6 +109,10 @@ struct TestStoreEnv {
                 (p.variant, [(StoreModels.ditPath, "dit", "dit-\(m.rawValue)-\(p.rawValue)"), (StoreModels.vaePath, "vae", "vae-shared")])
             })
         }
+        try entry(StoreModels.vosr, "VOSR 2.0", [(.native, [(StoreModels.ditPath, "dit", "vosr-dit"), (StoreModels.vosrDitArgsPath, "dit", "vosr-args"),
+                                                              (StoreModels.vaePath, "vae", "vosr-vae"), (StoreModels.vosrVaeConfigPath, "vae", "vosr-vae-config"),
+                                                              (StoreModels.vosrDinoPath, "dino", "vosr-dino")])])
+        try entry(StoreModels.drct, "DRCT-L Nomos2", [(.native, [(StoreModels.drctPath, "model", "drct-model")])])
         let catalogue = Catalogue(sequence: sequence, generatedAt: "2026-12-06T00:00:00Z", models: entries)
         try catalogue.validate()
         let url = try HuggingFaceURL.resolveDataset(repo: "quantum-suite/quantum-catalog", revision: "main", path: "catalog.json").absoluteString

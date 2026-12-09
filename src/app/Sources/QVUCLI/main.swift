@@ -4,16 +4,21 @@ import QVUCore
 // Headless driver of the real queue (same QueueController the app uses). Used for end-to-end verification:
 //   qvu-cli run <preset name | key> <input.mov> [--frames N] [--start N] [--precision q8|q6|q4] [--seed N] ...
 //   qvu-cli preview <preset> <input.mov> --frame N [--runs 2]   (the preview lane with its warm MLX server; prints cold/warm times)
-//   qvu-cli install <3b|7b|7b_sharp|hone> [--precision q8|q6]     (download the weights, verify; the install sheet's work)
+//   qvu-cli install <3b|7b|7b_sharp|hone|vosr|drct> [--precision q8|q6]     (download the weights, verify; the install sheet's work)
 //   qvu-cli models                                                (installed models, the recommended precision for this Mac, folders)
+//   qvu-cli image <3b|7b|7b_sharp|vosr|drct|hone|preset name> <input image> [--scale N] [--format png|tiff16|jpeg|heic|jp2] [--quality 0.5..1] [--seed N]
+//        [--precision q8|q6|q4] [--no-colour-fix] [--tile N] [--out-folder DIR] [--file-name TEMPLATE] [--hone-mode auto|relative|manual] [--noise X] [--details X]
+//        [--sharpen X] [--grain X] [--grain-size X] [--recover X] [--save-preset NAME] [--preview X,Y,W,H [--runs N]]
+//                                                                 (one image job through the real queue; --preview renders a region on the warm image server instead)
 // Presets: <fast|balanced|detail>@<720|1080|2160|3456|4320> (e.g. fast@1080), a full preset name ("1080p FHD · Balanced"), or hone (= fast@2160)
 @MainActor
 func runCLI() async -> Int32 {
     var args = Array(CommandLine.arguments.dropFirst())
     if args.first == "install" { return await runInstall(Array(args.dropFirst())) }
     if args.first == "models" { return await runModels() }
+    if args.first == "image" { return await runImage(Array(args.dropFirst())) }
     guard args.count >= 3, args[0] == "run" || args[0] == "preview" else {
-        print("usage: qvu-cli install <3b|7b|7b_sharp|hone> [--precision q8|q6] | qvu-cli models\n       qvu-cli run|preview <fast@1080|balanced@2160|detail@2160|detail-stable@2160|hone|preset name> <input> [--frames N] [--start N] [--rec709] [--out-folder DIR] [--hone-scale 1x|2x|4x|WxH] [--out-size last|WxH] [--colour rec709|flat|log] [--precision q8|q6] [--seed N] [--softness X] [--model 3b|7b|7b_sharp] [--seedvr2-output x1..x6] [--batch auto|whole|N] [--stabilise on|off] [--stab-strength 0..1] [--stab-radius 1..6] [--stab-band fine|medium] [--hone-stabilise on|off] [--file-name TEMPLATE] [--frame N --runs N]")
+        print("usage: qvu-cli install <3b|7b|7b_sharp|hone|vosr|drct> [--precision q8|q6] | qvu-cli models\n       qvu-cli run|preview <fast@1080|balanced@2160|detail@2160|detail-stable@2160|hone|preset name> <input> [--frames N] [--start N] [--rec709] [--out-folder DIR] [--hone-scale 1x|2x|4x|WxH] [--out-size last|WxH] [--colour rec709|flat|log] [--precision q8|q6] [--seed N] [--softness X] [--model 3b|7b|7b_sharp] [--seedvr2-output x1..x6] [--batch auto|whole|N] [--stabilise on|off] [--stab-strength 0..1] [--stab-radius 1..6] [--stab-band fine|medium] [--hone-stabilise on|off] [--file-name TEMPLATE] [--frame N --runs N]")
         return 2
     }
     let isPreview = args[0] == "preview"
@@ -134,6 +139,103 @@ func runPreview(_ q: QueueController, preset: Preset, input: String, frame: Int,
     }
 }
 
+/// `qvu-cli image`: one still-image job through the real queue (same QueueController, store leases and engine as the app), or with `--preview`
+/// a region on the warm `image --serve` renderer, N times in a row (cold then warm).
+@MainActor
+func runImage(_ args: [String]) async -> Int32 {
+    func opt(_ name: String, _ a: [String]) -> String? { a.firstIndex(of: name).flatMap { $0 + 1 < a.count ? a[$0 + 1] : nil } }
+    let usage = "usage: qvu-cli image <3b|7b|7b_sharp|vosr|drct|hone|preset name> <input image> [--scale N] [--format png|tiff16|jpeg|heic|jp2] [--quality Q] [--seed N] [--precision q8|q6|q4] [--no-colour-fix] [--tile N] [--out-folder DIR] [--file-name TEMPLATE] [--hone-mode auto|relative|manual] [--noise X] [--details X] [--sharpen X] [--grain X] [--grain-size X] [--recover X] [--save-preset NAME] [--preview X,Y,W,H [--runs N]]"
+    guard args.count >= 2 else { print(usage); return 2 }
+    let key = args[0], input = URL(fileURLWithPath: args[1]), rest = Array(args.dropFirst(2))
+    let q = QueueController()
+    q.loadFromDisk()
+    var s: ImageJobSettings
+    switch key {
+    case "3b", "7b", "7b_sharp": s = ImageJobSettings(model: .seedvr2, seedModel: SeedModel(rawValue: key)!)
+    case "seedvr2": s = ImageJobSettings(model: .seedvr2, seedModel: opt("--model", rest).flatMap(SeedModel.init(rawValue:)) ?? .b3)
+    case "vosr": s = ImageJobSettings(model: .vosr, scale: 4)
+    case "drct": s = ImageJobSettings(model: .drct, scale: 4)
+    case "hone": s = ImageJobSettings(model: .hone, scale: 2)
+    default:
+        guard let p = ImagePresets.all(userDir: q.paths.imagePresetsDir).first(where: { $0.name == key }) else { print("unknown model or preset \(key)\n\(usage)"); return 2 }
+        s = p.settings
+    }
+    if let n = opt("--scale", rest).flatMap(Int.init) {
+        guard s.model.validScales.contains(n) else { print("\(s.model.title) supports scales \(s.model.validScales.map(String.init).joined(separator: ", ")), not \(n)"); return 2 }
+        s.scale = n
+    }
+    if let f = opt("--format", rest) { guard let fmt = ImageOutputFormat(rawValue: f) else { print("--format is png, tiff16, jpeg, heic or jp2"); return 2 }; s.format = fmt }
+    if let v = opt("--quality", rest).flatMap(Double.init) { s.quality = min(1, max(0.5, v)) }
+    if let n = opt("--seed", rest).flatMap(UInt64.init) { s.seedMode = .fixed; s.seed = n }
+    if let p = opt("--precision", rest).flatMap(SeedPrecision.init(rawValue:)) { s.precision = p }
+    if rest.contains("--no-colour-fix") { s.colourFix = false }
+    if let n = opt("--tile", rest).flatMap(Int.init) { s.tileSize = n }
+    if let f = opt("--out-folder", rest) { s.folder = .custom(f) }
+    if let t = opt("--file-name", rest) { s.nameTemplate = t }
+    if let m = opt("--hone-mode", rest).flatMap(HoneMode.init(rawValue:)) { s.hone.mode = m }
+    if let v = opt("--noise", rest).flatMap(Double.init) { s.hone.noise = v }
+    if let v = opt("--details", rest).flatMap(Double.init) { s.hone.details = v }
+    if let v = opt("--sharpen", rest).flatMap(Double.init) { s.hone.sharpen = v }
+    if let v = opt("--grain", rest).flatMap(Double.init) { s.hone.grain = v }
+    if let v = opt("--grain-size", rest).flatMap(Double.init) { s.hone.grainSize = v }
+    if let v = opt("--recover", rest).flatMap(Double.init) { s.hone.recover = v }
+    if let name = opt("--save-preset", rest) {
+        do { try ImagePresets.saveUser(ImagePreset(name: name, settings: s), to: q.paths.imagePresetsDir); print("saved preset \(name) in \(q.paths.imagePresetsDir.path)") }
+        catch { print("error: \(error.localizedDescription)"); return 1 }
+    }
+    guard ImageProbe.isImageFile(input) else { print("\(input.lastPathComponent) is not a still image (png, jpg, tif, heic, jp2, j2k)"); return 2 }
+    do {
+        let probe = try ImageProbe.probe(input)
+        let est = ImageOutputEstimate(sourceWidth: probe.width, sourceHeight: probe.height, scale: s.validScale, format: s.format, quality: s.quality)
+        print("source \(probe.width)x\(probe.height) \(probe.formatName) \(ImageText.colourTag(probe.colourSpaceName)) -> \(est.width)x\(est.height) \(s.format.title) (~\(ImageText.fileSize(est.estimatedBytes)))"
+              + (est.isLarge ? String(format: " WARNING: %.0f megapixels", est.megapixels) : ""))
+        await q.models.start()
+        if let box = opt("--preview", rest) {
+            let n = box.split(separator: ",").compactMap { Int($0) }
+            guard n.count == 4 else { print("--preview takes X,Y,W,H"); return 2 }
+            let renderer = ImagePreviewRenderer(paths: q.paths, models: q.models)
+            q.willUseGPU = { [renderer] in renderer.stopForGPU() }
+            // As in the app: removing a model the warm server holds stops it first, so the store can delete the blobs.
+            q.models.models.willRelease = { [renderer] ids in await renderer.releaseWarm(ifHolding: ids) }
+            signal(SIGINT, SIG_IGN)
+            let sigint = DispatchSource.makeSignalSource(signal: SIGINT, queue: .main)
+            sigint.setEventHandler { print("\ncancelling…"); renderer.cancel() }
+            sigint.resume()
+            defer { sigint.cancel() }
+            let seed = s.seedMode == .fixed ? s.seed : UInt64.random(in: 0..<(1 << 31))
+            for i in 1...max(1, Int(opt("--runs", rest) ?? "2") ?? 2) {
+                let t0 = Date()
+                let r = try await renderer.render(source: input, settings: s, region: ImageRegion(x: n[0], y: n[1], w: n[2], h: n[3]), seed: seed)
+                print(String(format: "preview %d: wall %.1f s (engine %.1f s)%@ %dx%d server pid %@ starts %d -> %@", i, Date().timeIntervalSince(t0), r.seconds,
+                             r.cached ? " cached" : "", r.width, r.height, renderer.server.processID.map(String.init) ?? "-", renderer.server.starts, r.file.path))
+                fflush(stdout)
+            }
+            renderer.stopForGPU()
+            return 0
+        }
+        let job = try q.addImage(url: input, settings: s)
+        q.onlyJobIDs = [job.id]         // never start the user's other ready jobs found in the jobs folder
+        q.start()
+        var last = ""
+        while q.running {
+            if let p = q.progress {
+                let line = "image \(p.phase) tile \(p.done)/\(p.total)"
+                if line != last { print(line); fflush(stdout); last = line }
+            }
+            try? await Task.sleep(nanoseconds: 500_000_000)
+        }
+        let j = q.job(job.id)!
+        print("state=\(j.state.rawValue) error=\(j.error ?? "-")")
+        if let t = j.imageTags { print("result \(t.line)") }
+        if let o = j.outputPath { print("output=\(o)") }
+        print("job=\(j.id)")
+        return j.state == .done ? 0 : 1
+    } catch {
+        print("error: \(error.localizedDescription)")
+        return 1
+    }
+}
+
 /// `qvu-cli install`: the same installer as the app's install sheet, progress on stdout.
 @MainActor
 func runInstall(_ args: [String]) async -> Int32 {
@@ -144,12 +246,14 @@ func runInstall(_ args: [String]) async -> Int32 {
     let target: ModelNeed
     switch args.first {
     case "hone": target = .hone
+    case "vosr": target = .vosr
+    case "drct": target = .drct
     case let m? where SeedModel(rawValue: m) != nil:
         let model = SeedModel(rawValue: m)!
         guard let p = opt("--precision").map({ SeedPrecision(rawValue: $0) }) ?? rec(model).recommended else { print("--precision is q8, q6 or q4"); return 2 }
         target = .seedvr2(model, p)
     default:
-        print("usage: qvu-cli install <3b|7b|7b_sharp|hone> [--precision q8|q6]"); return 2
+        print("usage: qvu-cli install <3b|7b|7b_sharp|hone|vosr|drct> [--precision q8|q6]"); return 2
     }
     await q.models.start()
     print("install \(target.title) through the model store at \(q.models.storeRoot.path) (app id \(q.models.models.requirementKey))")

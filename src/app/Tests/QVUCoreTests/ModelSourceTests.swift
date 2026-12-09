@@ -15,7 +15,11 @@ final class ModelSourceTests: XCTestCase {
         let r = ModelSource.bundledRequirements()
         XCTAssertEqual(r.schema, "quantum-requirements/1")
         let byId = Dictionary(uniqueKeysWithValues: r.models.map { ($0.modelId, $0) })
-        XCTAssertEqual(Set(byId.keys), ["realesr-general-x4v3", "realesr-general-wdn-x4v3", "seedvr2-3b", "seedvr2-7b", "seedvr2-7b-sharp"])
+        XCTAssertEqual(Set(byId.keys), ["realesr-general-x4v3", "realesr-general-wdn-x4v3", "seedvr2-3b", "seedvr2-7b", "seedvr2-7b-sharp", "vosr-2.0", "drct-l-4x-nomos2"])
+        for id in ["vosr-2.0", "drct-l-4x-nomos2"] {
+            XCTAssertEqual(byId[id]?.defaultVariant, .native, id); XCTAssertEqual(byId[id]?.optional, true, id)
+            XCTAssertEqual(byId[id]?.section, "Image models", id); XCTAssertNil(byId[id]?.group, id)
+        }
         for id in ["realesr-general-x4v3", "realesr-general-wdn-x4v3"] {
             XCTAssertEqual(byId[id]?.defaultVariant, .native); XCTAssertEqual(byId[id]?.optional, false, id)
             XCTAssertEqual(byId[id]?.group, "Hone 1.0", "one Models row for x4v3 + denoise"); XCTAssertEqual(byId[id]?.section, "Needed by every job")
@@ -36,9 +40,9 @@ final class ModelSourceTests: XCTestCase {
         await env.source.refreshCatalogue()
         let models = env.source.models
         XCTAssertEqual(models.requirementKey, bundle)
-        XCTAssertEqual(models.sections.map(\.title), ["Needed by every job", "SeedVR2"])
+        XCTAssertEqual(models.sections.map(\.title), ["Needed by every job", "SeedVR2", "Image models"])
         XCTAssertEqual(models.sections[1].hint, "install the ones your presets use")
-        XCTAssertEqual(models.rows.map(\.id), ["Hone 1.0", "seedvr2-3b", "seedvr2-7b", "seedvr2-7b-sharp"])
+        XCTAssertEqual(models.rows.map(\.id), ["Hone 1.0", "seedvr2-3b", "seedvr2-7b", "seedvr2-7b-sharp", "vosr-2.0", "drct-l-4x-nomos2"])
         let hone = try XCTUnwrap(models.row("Hone 1.0"))
         XCTAssertEqual(hone.modelIds, ["realesr-general-x4v3", "realesr-general-wdn-x4v3"])
         XCTAssertTrue(hone.isRequired); XCTAssertFalse(hone.canRemove, "a required row has no remove action")

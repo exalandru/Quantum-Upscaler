@@ -50,8 +50,8 @@ public enum OutputNaming {
     }
 
     /// Characters that cannot be in a file name (`/`, `:`, control characters) are replaced; the result never starts with a dot.
-    public static func sanitise(_ s: String) -> String {
-        var out = String(s.unicodeScalars.map { ($0 == "/" || $0 == ":" || $0.value < 32) ? "-" : Character($0) })
+    public static func sanitise(_ s: String, replacing replacement: Character = "-") -> String {
+        var out = String(s.unicodeScalars.map { ($0 == "/" || $0 == ":" || $0.value < 32) ? replacement : Character($0) })
         out = out.trimmingCharacters(in: .whitespaces)
         while out.hasPrefix(".") { out.removeFirst() }
         return out

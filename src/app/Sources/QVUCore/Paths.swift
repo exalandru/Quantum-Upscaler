@@ -15,6 +15,8 @@ public struct Paths: Sendable {
 
     public var home: URL
     public var presetsDir: URL
+    /// User presets of still-image jobs (a subfolder, so the video preset loader never sees them).
+    public var imagePresetsDir: URL { presetsDir.appendingPathComponent("image", isDirectory: true) }
     /// `qvu-engine` (runs every step): `$QVU_MLX_ENGINE`, else bundled next to the app executable, else the
     /// SwiftPM release build of this checkout.
     public var mlxEngine: URL

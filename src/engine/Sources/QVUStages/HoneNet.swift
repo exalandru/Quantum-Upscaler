@@ -65,7 +65,9 @@ public final class HoneNet {
     }
 
     /// hone.sr_x4: rgb float32 [H, W, 3] 0..1 -> float32 [4H, 4W, 3] (each tile clamped to 0..1 and rounded to fp16, as torch).
-    public func srX4(_ rgb: MLXArray) -> MLXArray {
+    /// `onTiles` (optional) is called after each batch of tiles with the number of tiles finished so far, after the batch has
+    /// been evaluated; it may throw to stop the run.
+    public func srX4(_ rgb: MLXArray, onTiles: ((Int) throws -> Void)? = nil) rethrows -> MLXArray {
         let H = rgb.dim(0), W = rgb.dim(1), p = HoneNet.tilePad, s = HoneNet.scale
         // replicate pad
         let rows = MLXArray((-p ..< H + p).map { Int32(min(max($0, 0), H - 1)) })
@@ -81,10 +83,14 @@ public final class HoneNet {
             groups[key, default: []].append((y0, y1, x0, x1))
         } }
         var rowsOut: [Int: [Int: MLXArray]] = [:]
+        var finished = 0
         for key in order {
             let tiles = groups[key]!
             let batch = stacked(tiles.map { (y0, y1, x0, x1) in xp[y0 ..< y1 + 2 * p, x0 ..< x1 + 2 * p] }, axis: 0)
             let res = forward(batch)
+            if onTiles != nil { eval(res) }
+            finished += tiles.count
+            try onTiles?(finished)
             for (i, (y0, y1, x0, x1)) in tiles.enumerated() {
                 let core = res[i, p * s ..< (p + y1 - y0) * s, p * s ..< (p + x1 - x0) * s]
                 rowsOut[y0, default: [:]][x0] = clip(core, min: 0, max: 1)

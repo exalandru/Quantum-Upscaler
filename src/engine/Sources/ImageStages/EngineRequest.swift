@@ -14,6 +14,7 @@ public struct EngineRequest: Codable, Sendable, Equatable {
     ///  - drct:    `model`                                           (`model/model.safetensors`)
     ///  - vosr:    `dit`, `ditArgs`, `vae`, `vaeConfig`, `dino`      (`dit/dit.safetensors`, `dit/args.json`, `vae/vae.safetensors`,
     ///                                                                 `vae/vae-config.json`, `dino/dino.safetensors`)
+    ///  - hone:    `model` (realesr-general-x4v3, `model/model.safetensors`) and `wdn` (realesr-general-wdn-x4v3, same logical path)
     public struct Weights: Codable, Sendable, Equatable {
         public var dit: String?
         public var vae: String?
@@ -24,12 +25,13 @@ public struct EngineRequest: Codable, Sendable, Equatable {
         public var dino: String?
         public var bits: Int?
         public var groupSize: Int?
+        public var wdn: String?
         public init(dit: String? = nil, vae: String? = nil, textPos: String? = nil, model: String? = nil,
                     ditArgs: String? = nil, vaeConfig: String? = nil, dino: String? = nil,
-                    bits: Int? = nil, groupSize: Int? = nil) {
+                    bits: Int? = nil, groupSize: Int? = nil, wdn: String? = nil) {
             self.dit = dit; self.vae = vae; self.textPos = textPos; self.model = model
             self.ditArgs = ditArgs; self.vaeConfig = vaeConfig; self.dino = dino
-            self.bits = bits; self.groupSize = groupSize
+            self.bits = bits; self.groupSize = groupSize; self.wdn = wdn
         }
 
         /// The (field name, path) pairs a model needs, in a fixed order; nil path = field absent from the request.
@@ -37,8 +39,27 @@ public struct EngineRequest: Codable, Sendable, Equatable {
             switch model {
             case "seedvr2": return [("dit", dit), ("vae", vae), ("textPos", textPos)]
             case "drct": return [("model", self.model)]
+            case "hone": return [("model", self.model), ("wdn", wdn)]
             default: return [("dit", dit), ("ditArgs", ditArgs), ("vae", vae), ("vaeConfig", vaeConfig), ("dino", dino)]
             }
+        }
+    }
+
+    /// The Hone parameters of a `hone` request: the video Hone stage's job params under camelCase names. Absent object = mode
+    /// "auto"; absent numbers take the video Hone stage's defaults (recover 0.2, grainSize 1, others 0). Ranges (validated): noise, details, sharpen in -1...1; grain, grainSize >= 0;
+    /// recover in 0...1. `mode` "auto" takes the estimates of the picture, "relative" adds the numbers to them, "manual" uses them.
+    public struct Hone: Codable, Sendable, Equatable {
+        public var mode: String?
+        public var noise: Double?
+        public var details: Double?
+        public var sharpen: Double?
+        public var grain: Double?
+        public var grainSize: Double?
+        public var recover: Double?
+        public init(mode: String? = nil, noise: Double? = nil, details: Double? = nil, sharpen: Double? = nil,
+                    grain: Double? = nil, grainSize: Double? = nil, recover: Double? = nil) {
+            self.mode = mode; self.noise = noise; self.details = details; self.sharpen = sharpen
+            self.grain = grain; self.grainSize = grainSize; self.recover = recover
         }
     }
     public struct Region: Codable, Sendable, Equatable {
@@ -63,13 +84,15 @@ public struct EngineRequest: Codable, Sendable, Equatable {
     public var region: Region?
     public var tile: TileSpec?
     public var weights: Weights
+    /// Hone parameters (`hone` requests only; absent = auto mode, zeros).
+    public var hone: Hone?
 
     public init(model: String, variant: String?, input: String, output: String, format: String,
                 quality: Double?, scale: Int, seed: UInt64?, colourFix: Bool?,
-                region: Region?, tile: TileSpec?, weights: Weights) {
+                region: Region?, tile: TileSpec?, weights: Weights, hone: Hone? = nil) {
         self.model = model; self.variant = variant; self.input = input; self.output = output
         self.format = format; self.quality = quality; self.scale = scale; self.seed = seed
-        self.colourFix = colourFix; self.region = region; self.tile = tile; self.weights = weights
+        self.colourFix = colourFix; self.region = region; self.tile = tile; self.weights = weights; self.hone = hone
     }
 
     // MARK: - Resolution of optional fields (validation guarantees these are legal)
@@ -85,6 +108,7 @@ public struct EngineRequest: Codable, Sendable, Equatable {
         case "png": return .png
         case "tiff16": return .tiff16
         case "jpeg": return .jpeg(quality: resolvedQuality)
+        case "jp2": return .jpeg2000(quality: resolvedQuality)
         default: return .heic(quality: resolvedQuality)   // "heic", validated
         }
     }
@@ -108,7 +132,7 @@ public extension EngineRequest {
     ///
     /// `bad_request`: bad JSON/shape, unknown model, `drct`/`vosr` ("model not available in this
     /// build"), missing input file, scale not in 1...4, variant not in 3b/7b/7b_sharp, format not
-    /// in png/tiff16/jpeg/heic, quality outside 0...1, region w or h <= 0, non-absolute paths.
+    /// in png/tiff16/jpeg/heic/jp2, quality outside 0...1, region w or h <= 0, non-absolute paths.
     /// `missing_weights`: any weight path does not exist on disk.
     static func parse(_ json: Data) throws -> EngineRequest {
         let r: EngineRequest
@@ -119,6 +143,21 @@ public extension EngineRequest {
         }
         try r.validate()
         return r
+    }
+
+    /// Hone parameter ranges (see `EngineRequest.Hone`); a `bad_request` names the field.
+    func validateHone(_ h: Hone) throws {
+        func bad(_ m: String) -> EngineRequestError { EngineRequestError(code: "bad_request", message: m) }
+        let mode = h.mode ?? "auto"
+        guard ["auto", "relative", "manual"].contains(mode) else {
+            throw bad("hone.mode '\(mode)' is not auto, relative or manual")
+        }
+        for (name, v) in [("noise", h.noise), ("details", h.details), ("sharpen", h.sharpen)] {
+            if let v, !(v.isFinite && (-1...1).contains(v)) { throw bad("hone.\(name) must be within -1...1 (got \(v))") }
+        }
+        if let g = h.grain, !(g.isFinite && g >= 0) { throw bad("hone.grain must be >= 0 (got \(g))") }
+        if let g = h.grainSize, !(g.isFinite && g >= 0) { throw bad("hone.grainSize must be >= 0 (got \(g))") }
+        if let r = h.recover, !(r.isFinite && (0...1).contains(r)) { throw bad("hone.recover must be within 0...1 (got \(r))") }
     }
 
     /// Output-pixel tile overlap of the model (DRCT 64 and VOSR 128 output px; SeedVR2 128).
@@ -135,15 +174,21 @@ public extension EngineRequest {
             scaleSet = [1, 2, 3, 4]
         case "drct": scaleSet = [2, 4]
         case "vosr": scaleSet = [1, 2, 4]
+        case "hone": scaleSet = [1, 2, 4]
         default:
-            throw bad("unknown model '\(model)' (seedvr2, drct, vosr)")
+            throw bad("unknown model '\(model)' (seedvr2, drct, vosr, hone)")
         }
         guard scaleSet.contains(scale) else {
             throw bad("scale \(scale) is not supported by \(model) (\(scaleSet.map(String.init).joined(separator: ", ")))")
         }
-        if model != "drct" && seed == nil { throw bad("seed is required for \(model)") }
-        guard ["png", "tiff16", "jpeg", "heic"].contains(format) else {
-            throw bad("format '\(format)' is not png, tiff16, jpeg or heic")
+        if model != "drct" && model != "hone" && seed == nil { throw bad("seed is required for \(model)") }
+        if hone != nil && model != "hone" { throw bad("the hone object is only for model hone (got \(model))") }
+        if model == "hone" {
+            if let h = hone { try validateHone(h) }
+            guard tileSize == 0 else { throw bad("tile.size is not used by hone (hone tiles its network at a fixed 320 px); send 0 or omit it") }
+        }
+        guard ["png", "tiff16", "jpeg", "heic", "jp2"].contains(format) else {
+            throw bad("format '\(format)' is not png, tiff16, jpeg, heic or jp2")
         }
         if let q = quality, !(0...1).contains(q) {
             throw bad("quality must be within 0...1 (got \(q))")
@@ -196,6 +241,8 @@ public extension EngineRequest {
         switch model {
         case "drct":
             return try DRCTImageRunner.tilePlan(outW: rect.w * 4, outH: rect.h * 4, tileSize: tileSize)
+        case "hone":
+            return HoneImageRunner.tilePlan(srcW: rect.w, srcH: rect.h)
         case "vosr":
             return try VOSRImageRunner.tilePlan(outW: rect.w * scale, outH: rect.h * scale, tileSize: tileSize)
         default:

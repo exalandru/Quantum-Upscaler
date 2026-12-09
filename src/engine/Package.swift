@@ -80,7 +80,7 @@ let package = Package(
         // publish-time `convert drct|vosr` converters.
         .target(
             name: "ImageStages",
-            dependencies: ["SeedVR2MLX", "Imaging", "DRCTMLX", "VOSRMLX", .product(name: "MLX", package: "mlx-swift")]
+            dependencies: ["SeedVR2MLX", "Imaging", "DRCTMLX", "VOSRMLX", "QVUStages", .product(name: "MLX", package: "mlx-swift")]
         ),
         // Test-only helpers (synthetic clips, an independent QuickTime atom reader); not a product.
         .target(name: "MediaTestSupport", dependencies: ["SeedVR2MLX"]),
@@ -114,7 +114,7 @@ let package = Package(
         .testTarget(name: "ImagingTests", dependencies: ["MLXTestSupport", "Imaging", .product(name: "MLX", package: "mlx-swift")]),
         .testTarget(
             name: "ImageStagesTests",
-            dependencies: ["MLXTestSupport", "ImageStages", "Imaging", "SeedVR2MLX", "DRCTMLX", "VOSRMLX", .product(name: "MLX", package: "mlx-swift")],
+            dependencies: ["MLXTestSupport", "ImageStages", "Imaging", "SeedVR2MLX", "DRCTMLX", "VOSRMLX", "QVUStages", .product(name: "MLX", package: "mlx-swift")],
             resources: [.copy("Fixtures")]
         ),
     ]

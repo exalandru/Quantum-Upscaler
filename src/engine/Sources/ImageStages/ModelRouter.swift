@@ -30,6 +30,20 @@ public final class VOSRServerRunner: ImageRunning, @unchecked Sendable {
     public func unload() { runner.unload() }
 }
 
+/// `ImageRunning` for Hone (still picture).
+public final class HoneServerRunner: ImageRunning, @unchecked Sendable {
+    public let runner = HoneImageRunner()
+    public init() {}
+    public var isLoaded: Bool { runner.isLoaded }
+    public func componentsToLoad(for r: EngineRequest) -> [String] { runner.isLoaded ? [] : ["model", "wdn"] }
+    public func plan(_ r: EngineRequest) throws -> RunPlanInfo { try ModelRouter.plan(r) }
+    public func run(_ r: EngineRequest, cancel: CancelToken,
+                    progress: @escaping @Sendable (RunProgress) throws -> Void) throws -> RunResult {
+        try runner.run(r, cancel: cancel, progress: progress)
+    }
+    public func unload() { runner.unload() }
+}
+
 /// Dispatches by `request.model` and keeps ONE model resident: before a run on model X every other
 /// runner is unloaded (brief B1e §4). Called from the server's worker thread only.
 public final class ModelRouter: ImageRunning, @unchecked Sendable {
@@ -42,7 +56,8 @@ public final class ModelRouter: ImageRunning, @unchecked Sendable {
     public convenience init() {
         self.init(runners: ["seedvr2": SeedVR2ImageServerRunner(),
                             "drct": DRCTServerRunner(),
-                            "vosr": VOSRServerRunner()])
+                            "vosr": VOSRServerRunner(),
+                            "hone": HoneServerRunner()])
     }
 
     public var isLoaded: Bool { runners.values.contains { $0.isLoaded } }

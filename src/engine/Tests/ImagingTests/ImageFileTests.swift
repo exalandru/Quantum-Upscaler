@@ -102,6 +102,7 @@ final class ImageFileTests: MLXTestCase {
         switch format {
         case .jpeg: ext = "jpg"
         case .heic: ext = "heic"
+        case .jpeg2000: ext = "jp2"
         default: ext = "bin"
         }
         let url = try makeTempDir("lossy-\(name)").appendingPathComponent("q09.\(ext)")
@@ -129,6 +130,22 @@ final class ImageFileTests: MLXTestCase {
 
     func testHEICQuality09() throws {
         try assertLossyRoundTrip(format: .heic(quality: 0.9), name: "heic")
+    }
+
+    func testJPEG2000Quality09() throws {
+        try assertLossyRoundTrip(format: .jpeg2000(quality: 0.9), name: "jp2")
+    }
+
+    func testJPEG2000QualityOneIsLossless8Bit() throws {
+        let w = 37, h = 23
+        let rgb48 = randomRGB48(width: w, height: h, seed: 0xB1B_0007, quantizedTo8Bit: true)
+        let url = try makeTempDir("jp2-lossless").appendingPathComponent("rt.jp2")
+        try ImageFile.write(rgb48: rgb48, width: w, height: h, colorSpace: sRGB(), format: .jpeg2000(quality: 1.0), to: url)
+        let decoded = try ImageFile.read(url)
+        XCTAssertEqual(decoded.width, w)
+        XCTAssertEqual(decoded.height, h)
+        XCTAssertEqual(decoded.bitsPerComponent, 8)
+        XCTAssertEqual(decoded.rgb48, rgb48)
     }
 
     // MARK: - .part handling

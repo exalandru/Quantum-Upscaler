@@ -441,6 +441,8 @@ public struct Job: Codable, Equatable, Identifiable, Sendable {
     public var outputName: String?
     /// The path the final encode writes to, chosen when that step starts (a file that exists is never overwritten).
     public var reservedPath: String?
+    /// Set on still-image jobs (the picture's settings, region, concrete seed, source facts); nil on every video job, which keeps its job.json unchanged.
+    public var image: ImageJobSpec?
 
     /// Queue card title (v7): the frozen output file name; old jobs show their output file's name, else the source name.
     public var displayTitle: String {

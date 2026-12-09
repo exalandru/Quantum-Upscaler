@@ -6,6 +6,9 @@ import Darwin
 public final class EventSink: @unchecked Sendable {
     private let lock = NSLock()
     private let out: FileHandle
+    /// The original stdout kept for protocol lines (fd 1 itself goes to stderr after `standard()`); the image engine's
+    /// `StdioOutput` writes here too.
+    public var channel: FileHandle { out }
     /// Added to every event (serve mode: the request id).
     public var tag: [String: Any] = [:]
     private var capture: ((String) -> Void)?

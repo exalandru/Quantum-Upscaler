@@ -28,6 +28,15 @@ public enum ImageFormat: Sendable, Equatable {
     case tiff16
     case jpeg(quality: Double)
     case heic(quality: Double)
+    /// JPEG 2000, 8 bits per component (ImageIO's JPEG 2000 encoder writes 8-bit only, measured).
+    case jpeg2000(quality: Double)
+}
+
+extension ImageFormat {
+    /// Written with 16 bits per component (the others are written as 8-bit RGB).
+    public var is16Bit: Bool {
+        switch self { case .tiff16: return true; default: return false }
+    }
 }
 
 public enum ImageFileError: Error {
@@ -43,6 +52,7 @@ public enum ImageFile {
         "public.jpeg",
         "public.heic", "public.heif",
         "public.tiff",
+        "public.jpeg-2000",
         "org.webmproject.webp", "public.webp",
     ]
 
@@ -155,6 +165,7 @@ public enum ImageFile {
         case .tiff16: typeID = "public.tiff"
         case .jpeg: typeID = "public.jpeg"
         case .heic: typeID = "public.heic"
+        case .jpeg2000: typeID = "public.jpeg-2000"
         }
         guard let dest = CGImageDestinationCreateWithURL(partURL as CFURL, typeID as CFString, 1, nil) else {
             throw ImageFileError.writeFailed("CGImageDestinationCreateWithURL failed for \(partURL.path)")
@@ -163,6 +174,7 @@ public enum ImageFile {
         switch format {
         case .jpeg(let quality): options[kCGImageDestinationLossyCompressionQuality] = quality
         case .heic(let quality): options[kCGImageDestinationLossyCompressionQuality] = quality
+        case .jpeg2000(let quality): options[kCGImageDestinationLossyCompressionQuality] = quality
         default: break
         }
         CGImageDestinationAddImage(dest, cg, options as CFDictionary)
@@ -179,9 +191,9 @@ public enum ImageFile {
     }
 
     /// 8-bit formats (PNG/JPEG/HEIC) are written as 8-bit RGB (no alpha channel) with rounded
-    /// `(v + 128) / 257`; TIFF16 keeps the 16-bit values. The colour space is attached either way.
+    /// `(v + 128) / 257` (JPEG 2000 too); TIFF16 keeps the 16-bit values. The colour space is attached either way.
     private static func makeCGImage(rgb48: Data, width: Int, height: Int, colorSpace: CGColorSpace, format: ImageFormat) throws -> CGImage {
-        if format != .tiff16 {
+        if !format.is16Bit {
             // 8-bit RGB, no alpha: build the raw 24-bit buffer and wrap it directly, so the
             // encoder does not emit an alpha channel.
             var rgb24 = Data(count: width * height * 3)

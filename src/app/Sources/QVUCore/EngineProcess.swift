@@ -28,6 +28,13 @@ public final class EngineProcess: Sendable {
 
     /// Spawns `<engine> <jobJSON>` and returns when it exits. Events are delivered on a background thread.
     public func run(paths: Paths, engine: URL, jobJSON: URL, logURL: URL, onEvent: @escaping @Sendable (EngineEvent) -> Void) async throws -> EngineResult {
+        try await run(paths: paths, engine: engine, arguments: [jobJSON.path], logURL: logURL, parse: ProgressParser.parse, onEvent: onEvent)
+    }
+
+    /// Spawns `<engine> <arguments…>` (an image job: `image --run <request.json>`), reads its stdout lines with `parse` (the protocol's\
+    /// own line parser, mapped onto `EngineEvent`) and returns when it exits.
+    public func run(paths: Paths, engine: URL, arguments extra: [String], logURL: URL, parse: @escaping @Sendable (String) -> EngineEvent?,
+                    onEvent: @escaping @Sendable (EngineEvent) -> Void) async throws -> EngineResult {
         var fds: [Int32] = [0, 0]
         guard pipe(&fds) == 0 else { throw MediaProbe.ProbeError(message: "pipe() failed") }
         let readFD = fds[0], writeFD = fds[1]
@@ -53,7 +60,7 @@ public final class EngineProcess: Sendable {
         try? FileManager.default.createDirectory(at: paths.tmpDir, withIntermediateDirectories: true)
 
         let exe = engine
-        let args = [exe.path, jobJSON.path]
+        let args = [exe.path] + extra
         let cArgs = args.map { strdup($0) } + [nil]
         let cEnv = env.map { strdup("\($0.key)=\($0.value)") } + [nil]
         defer { cArgs.forEach { free($0) }; cEnv.forEach { free($0) } }
@@ -83,7 +90,7 @@ public final class EngineProcess: Sendable {
                     if final, !buffer.isEmpty { handle(String(decoding: buffer, as: UTF8.self)); buffer.removeAll() }
                 }
                 func handle(_ line: String) {
-                    guard let ev = ProgressParser.parse(line) else { return }
+                    guard let ev = parse(line) else { return }
                     switch ev {
                     case .done: result.done = ev
                     case .error(let m): result.lastError = m

@@ -40,7 +40,6 @@ public final class HoneStage {
         let total = count > 0 ? count : info.frames - start
         let w = info.width, h = info.height
         let (tw, th) = try HoneMath.targetSize(job.string("scale", "3840x2160"), inW: w, inH: h)
-        let g = MediaGeometry.coverGeometry(w: w, h: h, tw: tw, th: th)
 
         // pass 1: estimates on sampled frames
         events.progress("analyze", 0, 1)
@@ -50,7 +49,7 @@ public final class HoneStage {
         do {
             try source.readFrames(job.input, info: info, start: start, count: count) { data in
                 if wanted.contains(i) {
-                    samples.append(data.withUnsafeBytes { $0.bindMemory(to: UInt16.self).map { Float($0) / 65535 } })
+                    samples.append(HoneFrame.unitSamples(rgb48: data))
                 }
                 if i >= (wanted.last ?? 0) { throw StopDecoding() }
                 i += 1
@@ -79,8 +78,7 @@ public final class HoneStage {
         let rngQueue = DispatchQueue(label: "qvu.hone.grain")
         @Sendable func drawNormals(_ idx: Int) -> [Float]? {
             guard grain > 0 else { return nil }
-            var rng = NumpyRNG(seed: UInt64(max(0, seed0 * 100003 + idx)))
-            return rng.standardNormalFloat32(count: tw * th)
+            return HoneFrame.grainNormals(seed: seed0, index: idx, count: tw * th)
         }
         let pending = OSAllocatedUnfairLock<[Float]?>(initialState: nil)   // written on rngQueue, read after group.wait()
         let group = DispatchGroup()
@@ -150,13 +148,11 @@ public final class HoneStage {
                 prof.mark("decode", nil)
                 let tf = Date()
                 let rgb = MediaGeometry.floatFrame(rgb48: data, width: w, height: h)
-                let lan = (tw, th) == (w, h) ? rgb
-                    : CV.resize(rgb, width: g.rw, height: g.rh, .lanczos4)[g.y0 ..< g.y0 + th, g.x0 ..< g.x0 + tw]
+                let lan = HoneFrame.lanczosReference(rgb, width: w, height: h, tw: tw, th: th)
                 prof.mark("lanczos", lan)
                 let x4 = net.srX4(rgb)
                 prof.mark("sr_x4", x4)
-                var sr = CV.torchResizeBicubicAA(x4, width: g.rw, height: g.rh)
-                if (tw, th) != (g.rw, g.rh) { sr = sr[g.y0 ..< g.y0 + th, g.x0 ..< g.x0 + tw] }
+                let sr = HoneFrame.resizeToTarget(x4, width: w, height: h, tw: tw, th: th)
                 prof.mark("resize_to", sr)
                 if let st = stab {
                     // the stabiliser keeps the finished frame without grain as uint16 (StreamStabiliser.push)

@@ -8,18 +8,22 @@ import QuantumStore
 public enum ModelNeed: Hashable, Sendable {
     case seedvr2(SeedModel, SeedPrecision)
     case hone
+    /// Still-image models (`qvu-engine image`): VOSR 2.0 and DRCT-L Nomos2, one native store model each.
+    case vosr, drct
 
     /// The store models, in the order the engine reads them.
     public var modelIds: [String] {
         switch self {
         case .seedvr2(let m, _): [StoreModels.seedvr2(m)]
         case .hone: [StoreModels.honeGeneral, StoreModels.honeDenoise]
+        case .vosr: [StoreModels.vosr]
+        case .drct: [StoreModels.drct]
         }
     }
     public var variant: Variant {
         switch self {
         case .seedvr2(_, let p): p.variant
-        case .hone: .native
+        case .hone, .vosr, .drct: .native
         }
     }
     public var keys: [ModelKey] { modelIds.map { ModelKey(modelId: $0, variant: variant) } }
@@ -27,6 +31,8 @@ public enum ModelNeed: Hashable, Sendable {
         switch self {
         case .seedvr2(let m, let p): "SeedVR2 \(m.label) \(p.label)"
         case .hone: "Hone 1.0 (Real-ESRGAN)"
+        case .vosr: "VOSR 2.0"
+        case .drct: "DRCT-L (Nomos2)"
         }
     }
     public func isInstalled(in m: InstalledModels) -> Bool { keys.allSatisfy { m.installed.contains($0) } }
@@ -97,6 +103,16 @@ public final class JobLease: @unchecked Sendable {
         (try resolved(StoreModels.honeGeneral, .native, "Hone 1.0 (Real-ESRGAN)").url(for: StoreModels.honePath),
          try resolved(StoreModels.honeDenoise, .native, "Hone 1.0 (Real-ESRGAN)").url(for: StoreModels.honePath))
     }
+
+    /// The five VOSR 2.0 files, by the image engine's `weights` fields.
+    public func vosr() throws -> (dit: URL, ditArgs: URL, vae: URL, vaeConfig: URL, dino: URL) {
+        let r = try resolved(StoreModels.vosr, .native, "VOSR 2.0")
+        return (try r.url(for: StoreModels.ditPath), try r.url(for: StoreModels.vosrDitArgsPath), try r.url(for: StoreModels.vaePath),
+                try r.url(for: StoreModels.vosrVaeConfigPath), try r.url(for: StoreModels.vosrDinoPath))
+    }
+
+    /// The DRCT-L Nomos2 weights file.
+    public func drct() throws -> URL { try resolved(StoreModels.drct, .native, "DRCT-L (Nomos2)").url(for: StoreModels.drctPath) }
 
     /// Releases every lease taken for this job. Safe to call twice.
     public func release() async {

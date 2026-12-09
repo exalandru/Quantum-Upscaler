@@ -34,7 +34,7 @@ public struct RunProgress: Equatable, Sendable {
 public final class QueueController {
     public private(set) var jobs: [Job] = []
     public private(set) var running = false
-    public private(set) var progress: RunProgress?
+    public internal(set) var progress: RunProgress?
     public private(set) var history = TimingHistory()
     public var keepAwake = true { didSet { if running { if keepAwake { beginAwake() } else { endAwake() } } } }
     public var pauseAfterCurrent = false
@@ -64,14 +64,16 @@ public final class QueueController {
     @ObservationIgnored public let store: JobStore
     @ObservationIgnored public weak var notifier: JobNotifier?
     @ObservationIgnored public var freeMemoryGB: () -> Double = SystemInfo.availableMemoryGB
-    @ObservationIgnored private var runningEngine: EngineProcess?
-    @ObservationIgnored private var cancelRequested = false
+    @ObservationIgnored var runningEngine: EngineProcess?
+    @ObservationIgnored var cancelRequested = false
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var activity: NSObjectProtocol?
     @ObservationIgnored public var physicalMemoryGB: Double = MemoryModel.physicalMemoryGB
     @ObservationIgnored public var seedGenerator: () -> Int = { Int.random(in: 1...999_999) }
+    /// The concrete seed of an image job with Auto seed, drawn when the job is queued.
+    @ObservationIgnored var imageSeedGenerator: () -> UInt64 = { UInt64.random(in: 0..<(1 << 31)) }
     @ObservationIgnored public var jetsamLookup: @Sendable (Int32, Date) -> Bool = { SystemInfo.jetsamLogMentions(pid: $0, since: $1) }
-    @ObservationIgnored private var peakSeenGB = 0.0
+    @ObservationIgnored var peakSeenGB = 0.0
 
     public init(paths: Paths = .standard(), models: ModelSource = .standard()) {
         self.paths = paths
@@ -87,7 +89,8 @@ public final class QueueController {
     func queuedJobs(using modelIds: [String]) -> Int {
         jobs.filter { j in
             !j.isPreview && (j.state == .ready || j.state == .running)
-                && j.pipeline.contains { st in st.enabled && (ModelNeed.of(st)?.modelIds.contains { modelIds.contains($0) } ?? false) }
+                && (j.image.map { !Set($0.settings.modelIds).isDisjoint(with: modelIds) }
+                    ?? j.pipeline.contains { st in st.enabled && (ModelNeed.of(st)?.modelIds.contains { modelIds.contains($0) } ?? false) })
         }.count
     }
 
@@ -103,7 +106,7 @@ public final class QueueController {
         for j in jobs where j.state == .ready { try? store.save(j) }   // persist the running -> ready demotion
     }
 
-    private func persist(_ job: Job) {
+    func persist(_ job: Job) {
         do { try store.save(job) } catch { lastMessage = "Cannot write job.json: \(error.localizedDescription)" }
     }
 
@@ -149,6 +152,7 @@ public final class QueueController {
     }
 
     private func makeThumbnail(job: Job) throws {
+        if job.isImage { try ImageProbe.writeThumbnail(of: URL(fileURLWithPath: job.shotPath), to: thumbnailURL(job.id)); return }
         try MediaProbe.thumbnail(of: URL(fileURLWithPath: job.shotPath), info: job.info, to: store.dir(job.id).appendingPathComponent("thumb.jpg"))
     }
 
@@ -186,14 +190,14 @@ public final class QueueController {
 
     /// Edits are allowed only while a job is ready/failed; any change invalidates finished steps.
     public func updatePipeline(_ id: String, _ stages: [Stage]) {
-        guard let j = job(id), j.state != .running, j.state != .done else { return }
+        guard let j = job(id), j.state != .running, j.state != .done, !j.isImage else { return }
         mutate(id) { $0.pipeline = stages; $0.records = []; $0.error = nil; $0.failedStep = nil; if $0.state == .failed || $0.state == .cancelled { $0.state = .ready } }
     }
 
     /// Choose the frames the real render processes (nil or the whole shot = Full shot). Allowed while the job is not running/done;
     /// finished steps no longer match, so they are dropped.
     public func setRange(_ id: String, _ range: FrameRange?) {
-        guard let j = job(id), j.state != .running, j.state != .done, !j.isPreview else { return }
+        guard let j = job(id), j.state != .running, j.state != .done, !j.isPreview, !j.isImage else { return }
         let n = range.flatMap { RangeEdit.normalized($0, total: j.info.frames) }
         guard n != j.range else { return }
         mutate(id) { $0.range = n; $0.records = []; $0.error = nil; $0.failedStep = nil; if $0.state == .failed || $0.state == .cancelled { $0.state = .ready } }
@@ -215,6 +219,7 @@ public final class QueueController {
         j.id = Job.makeID(); j.state = .ready; j.records = []; j.error = nil; j.failedStep = nil; j.outputPath = nil; j.outputBytes = nil
         j.startedAt = nil; j.finishedAt = nil; j.createdAt = Date(); j.previewRange = nil; j.previewOf = nil
         j.reservedPath = nil; j.outputName = nil
+        if var spec = j.image, spec.settings.seedMode == .auto { spec.seed = imageSeedGenerator(); j.image = spec }
         j.pipeline = j.pipeline.map { var s = $0; s.id = UUID(); return s }
         j.order = (visibleJobs.map(\.order).max() ?? 0) + 1
         j.outputName = frozenName(for: j)
@@ -234,7 +239,9 @@ public final class QueueController {
     // MARK: - estimates
 
     public func estimate(_ job: Job) -> Estimate.StageEstimate {
-        Estimate.job(source: Size(job.info.width, job.info.height), stages: job.pipeline, output: job.output, frames: job.frameCount, preview: job.isPreview, history: history)
+        // Still images have no timing model yet: they count 0 s in the queue's remaining time until they have run.
+        if job.isImage { return .init(seconds: 0, measured: false) }
+        return Estimate.job(source: Size(job.info.width, job.info.height), stages: job.pipeline, output: job.output, frames: job.frameCount, preview: job.isPreview, history: history)
     }
 
     public var waitingJobs: [Job] { visibleJobs.filter { $0.state == .ready } }
@@ -317,21 +324,23 @@ public final class QueueController {
 
     /// Output folder of a job: its own (Output box), else `outputFolderURL`.
     public func outputFolder(for job: Job) -> URL {
-        job.output.folder.map { URL(fileURLWithPath: $0) } ?? outputFolderURL
+        if let spec = job.image { return ImageOutputNaming.folder(spec.settings.folder, source: URL(fileURLWithPath: job.shotPath)) }
+        return job.output.folder.map { URL(fileURLWithPath: $0) } ?? outputFolderURL
     }
 
     /// Paths (lower case) that other jobs of the queue will write or wrote: a name taken by one of them is never reused while it is queued.
-    private func claimedPaths(excluding id: String?) -> Set<String> {
+    func claimedPaths(excluding id: String?) -> Set<String> {
         var s = Set<String>()
         for o in jobs where o.id != id && !o.isPreview {
             if let p = o.reservedPath ?? o.outputPath { s.insert(p.lowercased()) }
-            else if o.state != .done { s.insert(outputFolder(for: o).appendingPathComponent(OutputNaming.fileName(base: o.outputName ?? "\(o.name)_QVU", colour: o.output.colour)).path.lowercased()) }
+            else if o.state != .done { s.insert(outputFolder(for: o).appendingPathComponent(fileName(of: o, base: o.outputName ?? "\(o.name)_QVU")).path.lowercased()) }
         }
         return s
     }
 
     /// The name resolved from the job's template at 'Add to render queue' time: no collision with an existing file or another queued job.
     func frozenName(for j: Job) -> String {
+        if let spec = j.image { return frozenImageName(for: j, spec) }
         let ctx = OutputNaming.Context(name: j.name, preset: j.presetName, stages: j.pipeline,
                                        size: Resolution.finalSize(source: Size(j.info.width, j.info.height), stages: j.pipeline, output: j.output))
         let folder = outputFolder(for: j), claimed = claimedPaths(excluding: j.id), colour = j.output.colour
@@ -351,25 +360,31 @@ public final class QueueController {
     /// The file this job writes (or wrote): the reserved path once the final step started, otherwise the frozen name.
     public func finalURL(for job: Job) -> URL {
         if let p = job.reservedPath { return URL(fileURLWithPath: p) }
-        return outputFolder(for: job).appendingPathComponent(OutputNaming.fileName(base: job.outputName ?? "\(job.name)_QVU", colour: job.output.colour))
+        return outputFolder(for: job).appendingPathComponent(fileName(of: job, base: job.outputName ?? "\(job.name)_QVU"))
+    }
+
+    /// File name (with extension) of a job's output for a base name: `.mov` (+ colour suffix) for video, the chosen format for an image.
+    func fileName(of job: Job, base: String) -> String {
+        job.image.map { ImageOutputNaming.fileName(base: base, format: $0.settings.format) } ?? OutputNaming.fileName(base: base, colour: job.output.colour)
     }
 
     /// Start of the final step: the path is fixed here; a file that exists (not this job's own earlier partial attempt) is never overwritten.
     func reserveOutput(_ id: String) -> URL {
         let j = job(id)!
         if let p = j.reservedPath { return URL(fileURLWithPath: p) }
-        let folder = outputFolder(for: j), colour = j.output.colour, claimed = claimedPaths(excluding: id)
+        let folder = outputFolder(for: j), claimed = claimedPaths(excluding: id)
         let base = OutputNaming.unique(base: j.outputName ?? "\(j.name)_QVU") { b in
-            let path = folder.appendingPathComponent(OutputNaming.fileName(base: b, colour: colour)).path
+            let path = folder.appendingPathComponent(fileName(of: j, base: b)).path
             return claimed.contains(path.lowercased()) || FileManager.default.fileExists(atPath: path)
         }
-        let url = folder.appendingPathComponent(OutputNaming.fileName(base: base, colour: colour))
+        let url = folder.appendingPathComponent(fileName(of: j, base: base))
         mutate(id) { $0.reservedPath = url.path }
         return url
     }
 
     private func execute(_ id: String) async {
         guard var j = job(id) else { return }
+        if j.isImage { await executeImage(id); return }
         cancelRequested = false
         let steps = Steps.steps(for: j)
         let resume = Steps.resumeIndex(for: j)
@@ -592,8 +607,10 @@ public final class QueueController {
         addSeconds(secs)
     }
 
-    private func apply(_ ev: EngineEvent, jobID: String, stepID: String, kind: StageKind?) {
+    func apply(_ ev: EngineEvent, jobID: String, stepID: String, kind: StageKind?) {
         guard var p = progress, p.jobID == jobID, p.stepID == stepID else { return }
+        // Image engine: "loading <weights>" keeps the tile count the `started` event gave.
+        if case .progress(let phase, _, _, _) = ev, phase.hasPrefix("load-") { p.phase = phase; progress = p; return }
         if case .progress(let phase, let done, let total, _) = ev {
             p.phase = phase; p.done = done; p.total = total
             p.fraction = kind.map { ProgressParser.stageFraction(kind: $0, phase: phase, done: done, total: total) }
@@ -627,12 +644,12 @@ public final class QueueController {
         return p
     }
 
-    private func acquire(_ needs: [ModelNeed]) async throws -> JobLease {
+    func acquire(_ needs: [ModelNeed]) async throws -> JobLease {
         do { return try await models.acquire(needs) } catch { throw StepFailure(message: error.localizedDescription) }
     }
 
     /// First Hone step on this Mac: download and verify the Hone weights (progress shows as phase "install").
-    private func installHone(jobID: String, stepID: String) async throws {
+    func installHone(jobID: String, stepID: String) async throws {
         do {
             try await models.ensureHone { fraction in
                 guard var r = self.progress, r.jobID == jobID, r.stepID == stepID else { return }

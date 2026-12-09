@@ -5,6 +5,8 @@
     { "modelId": "realesr-general-wdn-x4v3", "minRelease": 2, "defaultVariant": "native", "optional": false, "section": "Needed by every job", "group": "Hone 1.0", "role": "Real-ESRGAN general x4v3 + denoise variant" },
     { "modelId": "seedvr2-3b", "minRelease": 2, "defaultVariant": "q8", "optional": true, "section": "SeedVR2", "sectionHint": "install the ones your presets use", "role": "Balanced presets" },
     { "modelId": "seedvr2-7b", "minRelease": 2, "defaultVariant": "q8", "optional": true, "section": "SeedVR2", "sectionHint": "install the ones your presets use", "role": "no sharpening fine-tune" },
-    { "modelId": "seedvr2-7b-sharp", "minRelease": 2, "defaultVariant": "q8", "optional": true, "section": "SeedVR2", "sectionHint": "install the ones your presets use", "role": "Detail presets" }
+    { "modelId": "seedvr2-7b-sharp", "minRelease": 2, "defaultVariant": "q8", "optional": true, "section": "SeedVR2", "sectionHint": "install the ones your presets use", "role": "Detail presets" },
+    { "modelId": "vosr-2.0", "minRelease": 2, "defaultVariant": "native", "optional": true, "section": "Image models", "role": "Generative ×1 ×2 ×4 — fine structures and text" },
+    { "modelId": "drct-l-4x-nomos2", "minRelease": 2, "defaultVariant": "native", "optional": true, "section": "Image models", "role": "Faithful ×2 ×4 — invents nothing" }
   ]
 }

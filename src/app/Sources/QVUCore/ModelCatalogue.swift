@@ -28,6 +28,13 @@ public enum StoreModels {
     public static let ditPath = "dit/dit.safetensors"
     public static let vaePath = "vae/vae.safetensors"
     public static let honePath = "model/model.safetensors"
+    // Image models (section "Image models"): the published layouts the image engine reads (IMAGE-PROTOCOL.md).
+    public static let vosr = "vosr-2.0"
+    public static let drct = "drct-l-4x-nomos2"
+    public static let drctPath = "model/model.safetensors"
+    public static let vosrDitArgsPath = "dit/args.json"
+    public static let vosrVaeConfigPath = "vae/vae-config.json"
+    public static let vosrDinoPath = "dino/dino.safetensors"
 }
 
 public enum ModelCatalogue {
