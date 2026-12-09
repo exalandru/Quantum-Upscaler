@@ -161,24 +161,24 @@ func runImage(_ args: [String]) async -> Int32 {
         s = p.settings
     }
     if let n = opt("--scale", rest).flatMap(Int.init) {
-        guard s.model.validScales.contains(n) else { print("\(s.model.title) supports scales \(s.model.validScales.map(String.init).joined(separator: ", ")), not \(n)"); return 2 }
-        s.scale = n
+        guard s.stages[0].model.validScales.contains(n) else { print("\(s.stages[0].model.title) supports scales \(s.stages[0].model.validScales.map(String.init).joined(separator: ", ")), not \(n)"); return 2 }
+        s.stages[0].scale = n
     }
     if let f = opt("--format", rest) { guard let fmt = ImageOutputFormat(rawValue: f) else { print("--format is png, tiff16, jpeg, heic or jp2"); return 2 }; s.format = fmt }
     if let v = opt("--quality", rest).flatMap(Double.init) { s.quality = min(1, max(0.5, v)) }
-    if let n = opt("--seed", rest).flatMap(UInt64.init) { s.seedMode = .fixed; s.seed = n }
-    if let p = opt("--precision", rest).flatMap(SeedPrecision.init(rawValue:)) { s.precision = p }
-    if rest.contains("--no-colour-fix") { s.colourFix = false }
-    if let n = opt("--tile", rest).flatMap(Int.init) { s.tileSize = n }
+    if let n = opt("--seed", rest).flatMap(UInt64.init) { s.stages[0].seedMode = .fixed; s.stages[0].seed = n }
+    if let p = opt("--precision", rest).flatMap(SeedPrecision.init(rawValue:)) { s.stages[0].precision = p }
+    if rest.contains("--no-colour-fix") { s.stages[0].colourFix = false }
+    if let n = opt("--tile", rest).flatMap(Int.init) { s.stages[0].tileSize = n }
     if let f = opt("--out-folder", rest) { s.folder = .custom(f) }
     if let t = opt("--file-name", rest) { s.nameTemplate = t }
-    if let m = opt("--hone-mode", rest).flatMap(HoneMode.init(rawValue:)) { s.hone.mode = m }
-    if let v = opt("--noise", rest).flatMap(Double.init) { s.hone.noise = v }
-    if let v = opt("--details", rest).flatMap(Double.init) { s.hone.details = v }
-    if let v = opt("--sharpen", rest).flatMap(Double.init) { s.hone.sharpen = v }
-    if let v = opt("--grain", rest).flatMap(Double.init) { s.hone.grain = v }
-    if let v = opt("--grain-size", rest).flatMap(Double.init) { s.hone.grainSize = v }
-    if let v = opt("--recover", rest).flatMap(Double.init) { s.hone.recover = v }
+    if let m = opt("--hone-mode", rest).flatMap(HoneMode.init(rawValue:)) { s.stages[0].hone.mode = m }
+    if let v = opt("--noise", rest).flatMap(Double.init) { s.stages[0].hone.noise = v }
+    if let v = opt("--details", rest).flatMap(Double.init) { s.stages[0].hone.details = v }
+    if let v = opt("--sharpen", rest).flatMap(Double.init) { s.stages[0].hone.sharpen = v }
+    if let v = opt("--grain", rest).flatMap(Double.init) { s.stages[0].hone.grain = v }
+    if let v = opt("--grain-size", rest).flatMap(Double.init) { s.stages[0].hone.grainSize = v }
+    if let v = opt("--recover", rest).flatMap(Double.init) { s.stages[0].hone.recover = v }
     if let name = opt("--save-preset", rest) {
         do { try ImagePresets.saveUser(ImagePreset(name: name, settings: s), to: q.paths.imagePresetsDir); print("saved preset \(name) in \(q.paths.imagePresetsDir.path)") }
         catch { print("error: \(error.localizedDescription)"); return 1 }
@@ -186,9 +186,10 @@ func runImage(_ args: [String]) async -> Int32 {
     guard ImageProbe.isImageFile(input) else { print("\(input.lastPathComponent) is not a still image (png, jpg, tif, heic, jp2, j2k)"); return 2 }
     do {
         let probe = try ImageProbe.probe(input)
-        let est = ImageOutputEstimate(sourceWidth: probe.width, sourceHeight: probe.height, scale: s.validScale, format: s.format, quality: s.quality)
+        let est = ImageOutputEstimate(sourceWidth: probe.width, sourceHeight: probe.height, scale: s.totalScale, format: s.format, quality: s.quality)
         print("source \(probe.width)x\(probe.height) \(probe.formatName) \(ImageText.colourTag(probe.colourSpaceName)) -> \(est.width)x\(est.height) \(s.format.title) (~\(ImageText.fileSize(est.estimatedBytes)))"
               + (est.isLarge ? String(format: " WARNING: %.0f megapixels", est.megapixels) : ""))
+        print("chain \(ImageStageChain.chainText(s))" + (s.enabledStages.count > 1 ? " (\(s.enabledStages.count) stages)" : ""))
         await q.models.start()
         if let box = opt("--preview", rest) {
             let n = box.split(separator: ",").compactMap { Int($0) }
@@ -202,10 +203,10 @@ func runImage(_ args: [String]) async -> Int32 {
             sigint.setEventHandler { print("\ncancelling…"); renderer.cancel() }
             sigint.resume()
             defer { sigint.cancel() }
-            let seed = s.seedMode == .fixed ? s.seed : UInt64.random(in: 0..<(1 << 31))
+            let seeds = s.drawSeeds { UInt64.random(in: 0..<(1 << 31)) }
             for i in 1...max(1, Int(opt("--runs", rest) ?? "2") ?? 2) {
                 let t0 = Date()
-                let r = try await renderer.render(source: input, settings: s, region: ImageRegion(x: n[0], y: n[1], w: n[2], h: n[3]), seed: seed)
+                let r = try await renderer.render(source: input, settings: s, region: ImageRegion(x: n[0], y: n[1], w: n[2], h: n[3]), seeds: seeds)
                 print(String(format: "preview %d: wall %.1f s (engine %.1f s)%@ %dx%d server pid %@ starts %d -> %@", i, Date().timeIntervalSince(t0), r.seconds,
                              r.cached ? " cached" : "", r.width, r.height, renderer.server.processID.map(String.init) ?? "-", renderer.server.starts, r.file.path))
                 fflush(stdout)
@@ -219,7 +220,7 @@ func runImage(_ args: [String]) async -> Int32 {
         var last = ""
         while q.running {
             if let p = q.progress {
-                let line = "image \(p.phase) tile \(p.done)/\(p.total)"
+                let line = "image stage \(p.stepNumber)/\(p.stepCount) \(p.phase) tile \(p.done)/\(p.total)"
                 if line != last { print(line); fflush(stdout); last = line }
             }
             try? await Task.sleep(nanoseconds: 500_000_000)

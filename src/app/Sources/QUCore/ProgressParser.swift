@@ -8,6 +8,28 @@ public enum EngineEvent: Equatable, Sendable {
     case error(message: String)
     /// Peak memory the engine has seen so far (GB).
     case memory(peakGB: Double)
+    /// Image engine: the chain is planned (`started`): stage count, tiles per stage, final size.
+    case imageStarted(stages: Int, stageTiles: [Int], width: Int, height: Int)
+    /// Image engine: tile `tile` of `tiles` of stage `stage` (1-based). `phase` is `encode|dit|decode|model|dino`, or `load-<what>` while the
+    /// stage's weights load (tile 0).
+    case imageProgress(stage: Int, tile: Int, tiles: Int, phase: String)
+    case imageDone(ImageDone)
+}
+
+/// The image engine's `done` event.
+public struct ImageDone: Equatable, Sendable {
+    public var width: Int, height: Int
+    public var seconds: Double, peakGB: Double
+    /// One entry per stage: the seed of a seedvr2 / vosr stage, nil for drct / hone.
+    public var seeds: [UInt64?]
+    /// The `stage-<k>.tif` files written (only with `keepStages`).
+    public var stageOutputs: [String]
+    /// One entry per stage: Hone's auto values, nil for the other models.
+    public var stageEstimates: [[String: Double]?]
+    public init(width: Int, height: Int, seconds: Double, peakGB: Double, seeds: [UInt64?] = [], stageOutputs: [String] = [], stageEstimates: [[String: Double]?] = []) {
+        self.width = width; self.height = height; self.seconds = seconds; self.peakGB = peakGB
+        self.seeds = seeds; self.stageOutputs = stageOutputs; self.stageEstimates = stageEstimates
+    }
 }
 
 public enum ProgressParser {

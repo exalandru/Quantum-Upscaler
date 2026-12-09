@@ -21,14 +21,14 @@ final class ImageUITests: XCTestCase {
     }
 
     func testSwitchingModelKeepsAValidScale() {
-        let s = ImageJobSettings(model: .seedvr2, scale: 3)
+        let s = ImageStageSettings(model: .seedvr2, scale: 3)
         XCTAssertEqual(ImageUIRules.switching(s, to: .vosr).scale, 4)
         XCTAssertEqual(ImageUIRules.switching(s, to: .drct).scale, 4)
-        XCTAssertEqual(ImageUIRules.switching(ImageJobSettings(model: .vosr, scale: 2), to: .hone).scale, 2)
-        XCTAssertEqual(ImageUIRules.switching(ImageJobSettings(model: .vosr, scale: 4), to: .seedvr2).precision, .q8)
-        XCTAssertEqual(ImageUIRules.chain(ImageJobSettings(model: .hone, scale: 4)), "Hone×4")
-        XCTAssertEqual(ImageUIRules.chain(ImageJobSettings(model: .seedvr2, scale: 2)), "SVR2×2")
-        XCTAssertEqual(ImageUIRules.installName(ImageJobSettings(model: .seedvr2, seedModel: .b7sharp)), "SeedVR2 7B sharp")
+        XCTAssertEqual(ImageUIRules.switching(ImageStageSettings(model: .vosr, scale: 2), to: .hone).scale, 2)
+        XCTAssertEqual(ImageUIRules.switching(ImageStageSettings(model: .vosr, scale: 4), to: .seedvr2).precision, .q8)
+        XCTAssertEqual(ImageStageChain.chainText(ImageJobSettings(model: .hone, scale: 4)), "Hone×4")
+        XCTAssertEqual(ImageStageChain.chainText(ImageJobSettings(model: .seedvr2, scale: 2)), "SVR2×2")
+        XCTAssertEqual(ImageUIRules.installName(ImageStageSettings(model: .seedvr2, seedModel: .b7sharp)), "SeedVR2 7B sharp")
     }
 
     func testModelLook() {
@@ -40,19 +40,19 @@ final class ImageUITests: XCTestCase {
 
     func testNotInstalledWithAnEmptyStore() {
         let empty = InstalledModels()
-        for m in ImageModel.allCases { XCTAssertFalse(ImageUIRules.isInstalled(ImageJobSettings(model: m), installed: empty)) }
+        for m in ImageModel.allCases { XCTAssertFalse(ImageUIRules.isInstalled(ImageStageSettings(model: m), installed: empty)) }
         let vosr = InstalledModels(installed: [ModelKey(StoreModels.vosr, .native)])
-        XCTAssertTrue(ImageUIRules.isInstalled(ImageJobSettings(model: .vosr), installed: vosr))
-        XCTAssertFalse(ImageUIRules.isInstalled(ImageJobSettings(model: .drct), installed: vosr))
+        XCTAssertTrue(ImageUIRules.isInstalled(ImageStageSettings(model: .vosr), installed: vosr))
+        XCTAssertFalse(ImageUIRules.isInstalled(ImageStageSettings(model: .drct), installed: vosr))
     }
 
     func testNotInstalledMessage() {
         let key = ModelKey(StoreModels.vosr, .native)
         let inst = InstalledModels(installed: [], catalogueBytes: [key: 3_490_000_000])
-        XCTAssertEqual(ImageUIRules.notInstalledMessage(ImageJobSettings(model: .vosr), installed: inst), "VOSR 2.0 is not installed (3.49 GB from the model store).")
-        XCTAssertEqual(ImageUIRules.notInstalledMessage(ImageJobSettings(model: .drct), installed: InstalledModels()), "Nomos2 DRCT-L is not installed.")
-        XCTAssertNil(ImageUIRules.notInstalledMessage(ImageJobSettings(model: .vosr), installed: InstalledModels(installed: [key])))
-        XCTAssertEqual(ImageUIRules.requestedNeed(ImageJobSettings(model: .seedvr2, seedModel: .b7)), .seedvr2(.b7, .q8))
+        XCTAssertEqual(ImageUIRules.notInstalledMessage(ImageStageSettings(model: .vosr), installed: inst), "VOSR 2.0 is not installed (3.49 GB from the model store).")
+        XCTAssertEqual(ImageUIRules.notInstalledMessage(ImageStageSettings(model: .drct), installed: InstalledModels()), "Nomos2 DRCT-L is not installed.")
+        XCTAssertNil(ImageUIRules.notInstalledMessage(ImageStageSettings(model: .vosr), installed: InstalledModels(installed: [key])))
+        XCTAssertEqual(ImageUIRules.requestedNeed(ImageStageSettings(model: .seedvr2, seedModel: .b7)), .seedvr2(.b7, .q8))
     }
 
     func testPreviewRegion() {

@@ -20,7 +20,7 @@ public struct ImageEngineRequest: Codable, Equatable, Sendable {
         public var size: Int
         public init(size: Int) { self.size = size }
     }
-    /// Hone's parameters (`hone` object of a Hone request).
+    /// Hone's parameters (`hone` object of a Hone stage).
     public struct Hone: Codable, Equatable, Sendable {
         public var mode: String
         public var noise: Double, details: Double, sharpen: Double, grain: Double, grainSize: Double, recover: Double
@@ -30,38 +30,52 @@ public struct ImageEngineRequest: Codable, Equatable, Sendable {
         }
     }
 
-    public var model: String
-    /// SeedVR2 only: 3b | 7b | 7b_sharp.
-    public var variant: String?
+    /// One stage of the chain (`stages[k]`).
+    public struct Stage: Codable, Equatable, Sendable {
+        public var model: String
+        /// SeedVR2 only: 3b | 7b | 7b_sharp.
+        public var variant: String?
+        public var scale: Int
+        /// Concrete, for SeedVR2 and VOSR.
+        public var seed: UInt64?
+        public var colourFix: Bool?
+        public var tile: Tile?
+        public var weights: Weights
+        public var hone: Hone?
+        /// Omitted for the first stage and at 1.
+        public var mix: Double?
+    }
+
     public var input: String
     public var output: String
     public var format: String
     public var quality: Double?
-    public var scale: Int
-    /// Concrete, for SeedVR2 and VOSR.
-    public var seed: UInt64?
-    public var colourFix: Bool?
     public var region: ImageRegion?
-    public var tile: Tile?
-    public var weights: Weights
-    public var hone: Hone?
+    /// Directory the engine writes `stage-<k>.tif` (k = 1 … n−1) to; omitted for a single stage.
+    public var keepStages: String?
+    public var stages: [Stage]
 
-    /// The request of one image job. `precision` is the SeedVR2 precision that runs; `weights` come from the job's lease (`JobLease.imageWeights`).
-    public static func make(settings s: ImageJobSettings, input: URL, output: URL, seed: UInt64, region: ImageRegion?, weights: Weights,
-                            format: ImageOutputFormat? = nil) -> ImageEngineRequest {
+    /// The request of one image job: the ENABLED stages (bypassed ones are left out). `seeds` are index-aligned with `settings.stages`,
+    /// `weights` with the enabled stages (`JobLease.imageWeights(for:needs:textPos:)`). The first enabled stage never carries a Mix.
+    public static func make(settings s: ImageJobSettings, input: URL, output: URL, seeds: [UInt64], region: ImageRegion?, weights: [Weights],
+                            keepStages: URL? = nil, format: ImageOutputFormat? = nil) -> ImageEngineRequest {
         let fmt = format ?? s.format
-        return ImageEngineRequest(
-            model: s.model.rawValue,
-            variant: s.model == .seedvr2 ? s.seedModel.rawValue : nil,
-            input: input.path, output: output.path, format: fmt.rawValue,
-            quality: fmt.takesQuality ? s.quality : nil,
-            scale: s.validScale,
-            seed: s.model.usesSeed ? seed : nil,
-            colourFix: s.model.hasColourFix ? s.colourFix : nil,
-            region: region,
-            tile: s.model == .hone ? nil : Tile(size: s.tileSize),
-            weights: weights,
-            hone: s.model == .hone ? Hone(s.hone) : nil)
+        let enabled = s.enabledStages
+        precondition(weights.count == enabled.count, "one weights object per enabled stage")
+        let stages: [Stage] = enabled.enumerated().map { k, e in
+            let st = e.stage
+            return Stage(model: st.model.rawValue,
+                         variant: st.model == .seedvr2 ? st.seedModel.rawValue : nil,
+                         scale: st.validScale,
+                         seed: st.model.usesSeed ? (e.index < seeds.count ? seeds[e.index] : st.seed) : nil,
+                         colourFix: st.model.hasColourFix ? st.colourFix : nil,
+                         tile: st.model == .hone ? nil : Tile(size: st.tileSize),
+                         weights: weights[k],
+                         hone: st.model == .hone ? Hone(st.hone) : nil,
+                         mix: k > 0 && st.mix < 1 ? st.mix : nil)
+        }
+        return ImageEngineRequest(input: input.path, output: output.path, format: fmt.rawValue, quality: fmt.takesQuality ? s.quality : nil,
+                                  region: region, keepStages: enabled.count > 1 ? keepStages?.path : nil, stages: stages)
     }
 
     public func encoded() throws -> Data {
@@ -71,11 +85,11 @@ public struct ImageEngineRequest: Codable, Equatable, Sendable {
 }
 
 extension JobLease {
-    /// The `weights` object of a request for `settings`, from the files under this lease. `precision` is the SeedVR2 precision that was leased.
-    func imageWeights(for settings: ImageJobSettings, precision: SeedPrecision, textPos: URL) throws -> ImageEngineRequest.Weights {
-        switch settings.model {
+    /// The `weights` object of a stage, from the files under this lease. `precision` is the SeedVR2 precision that was leased.
+    func imageWeights(for stage: ImageStageSettings, precision: SeedPrecision, textPos: URL) throws -> ImageEngineRequest.Weights {
+        switch stage.model {
         case .seedvr2:
-            let f = try seedvr2(settings.seedModel, precision)
+            let f = try seedvr2(stage.seedModel, precision)
             return .init(dit: f.dit.path, vae: f.vae.path, textPos: textPos.path, bits: f.bits, groupSize: f.groupSize)
         case .vosr:
             let f = try vosr()
@@ -87,10 +101,19 @@ extension JobLease {
             return .init(model: f.weights.path, wdn: f.wdn.path)
         }
     }
+
+    /// The weights of every enabled stage (same order); `needs` come from `ImageJobSettings.needs(installed:)` and carry the SeedVR2 precision.
+    func imageWeights(for settings: ImageJobSettings, needs: [ModelNeed], textPos: URL) throws -> [ImageEngineRequest.Weights] {
+        try zip(settings.enabledStages, needs).map { e, need in
+            var precision = SeedPrecision.q8
+            if case .seedvr2(_, let p) = need { precision = p }
+            return try imageWeights(for: e.stage, precision: precision, textPos: textPos)
+        }
+    }
 }
 
 /// The image engine's event lines, mapped onto `EngineEvent` so `EngineProcess` and `MLXServer` carry them unchanged:
-/// `started` (tile count) and `loading` become `progress` events of phase `start` / `load-<what>`; `progress` keeps tile k of n as done/total.
+/// `started` → `imageStarted`, `loading` / `progress` → `imageProgress` (stage k, tile t of n; loading is tile 0 with phase `load-<what>`), `done` → `imageDone`.
 public enum ImageProtocol {
     public static func parse(_ line: String) -> EngineEvent? {
         guard line.hasPrefix("{"), let data = line.data(using: .utf8),
@@ -99,16 +122,21 @@ public enum ImageProtocol {
         func dbl(_ k: String) -> Double? { (o[k] as? NSNumber)?.doubleValue }
         switch kind {
         case "started":
-            return .progress(phase: "start", done: 0, total: max(1, int("tiles") ?? 1), file: nil)
+            let tiles = (o["stageTiles"] as? [NSNumber])?.map(\.intValue) ?? [max(1, int("tiles") ?? 1)]
+            return .imageStarted(stages: int("stages") ?? tiles.count, stageTiles: tiles, width: int("width") ?? 0, height: int("height") ?? 0)
         case "loading":
-            return .progress(phase: "load-\(o["what"] as? String ?? "model")", done: 0, total: 1, file: nil)
+            return .imageProgress(stage: int("stage") ?? 1, tile: 0, tiles: 1, phase: "load-\(o["what"] as? String ?? "model")")
         case "progress":
             guard let t = int("tile"), let n = int("tiles") else { return nil }
-            return .progress(phase: o["phase"] as? String ?? "tile", done: t, total: max(1, n), file: nil)
+            return .imageProgress(stage: int("stage") ?? 1, tile: t, tiles: max(1, n), phase: o["phase"] as? String ?? "tile")
         case "done":
             guard let w = int("width"), let h = int("height") else { return nil }
-            return .done(frames: 1, width: w, height: h, seconds: dbl("seconds") ?? 0, peakGB: dbl("peakGB") ?? 0,
-                         estimates: (o["estimates"] as? [String: Any])?.compactMapValues { ($0 as? NSNumber)?.doubleValue })
+            func estimates(_ v: Any?) -> [String: Double]? { (v as? [String: Any])?.compactMapValues { ($0 as? NSNumber)?.doubleValue } }
+            return .imageDone(ImageDone(
+                width: w, height: h, seconds: dbl("seconds") ?? 0, peakGB: dbl("peakGB") ?? 0,
+                seeds: (o["seeds"] as? [Any])?.map { ($0 as? NSNumber)?.uint64Value } ?? [],
+                stageOutputs: o["stageOutputs"] as? [String] ?? [],
+                stageEstimates: (o["stageEstimates"] as? [Any])?.map { estimates($0) } ?? (estimates(o["estimates"]).map { [$0] } ?? [])))
         case "error":
             return .error(message: o["message"] as? String ?? "unknown error")
         default:

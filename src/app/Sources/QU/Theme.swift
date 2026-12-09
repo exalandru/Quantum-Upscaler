@@ -316,3 +316,28 @@ extension String {
     /// CSS `word-break: break-all`: a zero-width space between characters so a long file name wraps anywhere.
     var breakAnywhere: String { map(String.init).joined(separator: "\u{200B}") }
 }
+
+/// The grip of a stage card: drag it to reorder (`payload` is what the card's drop target reads). Video cards draw the braille dots, image cards
+/// the `line.3.horizontal` symbol of the v10 mockup.
+struct StageGrip: View {
+    let payload: String
+    var symbol: String? = nil
+    var body: some View {
+        Group {
+            if let symbol { Image(systemName: symbol).font(.system(size: 12, weight: .medium)) } else { Text("⠿") }
+        }
+        .foregroundStyle(Theme.faint).help("Drag to reorder")
+        .contentShape(Rectangle())
+        .draggable(payload)
+    }
+}
+
+/// The line under a stage card: a hairline at the left and the size after the stage (tags and text as `content`).
+struct StageSizeLine<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    var body: some View {
+        HStack(spacing: 8) { content() }
+            .padding(.leading, 22).frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(Rectangle().fill(Theme.line).frame(width: 1, height: 18).padding(.trailing, 4), alignment: .leading)
+    }
+}

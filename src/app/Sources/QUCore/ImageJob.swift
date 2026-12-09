@@ -80,14 +80,13 @@ extension ImageOutputFolder: Codable {
     }
 }
 
-/// Everything the Output box and the model card edit. Decoding tolerates missing keys.
-public struct ImageJobSettings: Codable, Equatable, Sendable {
-    public static let defaultNameTemplate = "{name}_{model}_{scale}"
-
+/// One stage of an image chain: a model with its own variant, scale, seed, colour fix, tile size, Hone parameters, Mix and bypass switch.
+/// Decoding tolerates missing keys (Mix 1, enabled), so the flat single-model shape of earlier jobs and presets reads as ONE stage.
+public struct ImageStageSettings: Codable, Equatable, Sendable {
     public var model: ImageModel
     /// SeedVR2 only: 3b | 7b | 7b_sharp.
     public var seedModel: SeedModel
-    /// SeedVR2 only: the precision asked for; nil = whatever is installed (`resolvedPrecision`).
+    /// SeedVR2 only: the precision asked for; nil = whatever is installed.
     public var precision: SeedPrecision?
     public var scale: Int
     public var seedMode: ImageSeedMode
@@ -96,26 +95,21 @@ public struct ImageJobSettings: Codable, Equatable, Sendable {
     public var colourFix: Bool
     /// 0 = engine default for the model.
     public var tileSize: Int
-    public var format: ImageOutputFormat
-    /// 0.5…1 (JPEG / HEIC).
-    public var quality: Double
-    public var nameTemplate: String
-    public var folder: ImageOutputFolder
-    /// Hone's parameters (the model card of Hone); its `scale` field is not used for images: `scale` above is.
+    /// Hone's parameters (the Hone card); its `scale` field is not used for images: `scale` above is.
     public var hone: HoneParams
+    /// 0…1: how much of this stage over the previous stage's output (stages 2+; 1 = this stage only).
+    public var mix: Double
+    /// False = bypassed: the stage is skipped and the next one reads the previous output.
+    public var enabled: Bool
 
     public init(model: ImageModel, seedModel: SeedModel = .b3, precision: SeedPrecision? = nil, scale: Int = 2, seedMode: ImageSeedMode = .auto,
-                seed: UInt64 = 0, colourFix: Bool = true, tileSize: Int = 0, format: ImageOutputFormat = .png, quality: Double = 0.9,
-                nameTemplate: String = ImageJobSettings.defaultNameTemplate, folder: ImageOutputFolder = .nextToSource,
-                hone: HoneParams = HoneParams(mode: .auto, scale: .x2)) {
+                seed: UInt64 = 0, colourFix: Bool = true, tileSize: Int = 0, hone: HoneParams = HoneParams(mode: .auto, scale: .x2),
+                mix: Double = 1, enabled: Bool = true) {
         self.model = model; self.seedModel = seedModel; self.precision = precision; self.scale = scale; self.seedMode = seedMode; self.seed = seed
-        self.colourFix = colourFix; self.tileSize = tileSize; self.format = format; self.quality = quality
-        self.nameTemplate = nameTemplate; self.folder = folder; self.hone = hone
+        self.colourFix = colourFix; self.tileSize = tileSize; self.hone = hone; self.mix = mix; self.enabled = enabled
     }
 
-    private enum CodingKeys: String, CodingKey {
-        case model, seedModel, precision, scale, seedMode, seed, colourFix, tileSize, format, quality, nameTemplate, folder, hone
-    }
+    private enum CodingKeys: String, CodingKey { case model, seedModel, precision, scale, seedMode, seed, colourFix, tileSize, hone, mix, enabled }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         model = try c.decode(ImageModel.self, forKey: .model)
@@ -126,14 +120,23 @@ public struct ImageJobSettings: Codable, Equatable, Sendable {
         seed = try c.decodeIfPresent(UInt64.self, forKey: .seed) ?? 0
         colourFix = try c.decodeIfPresent(Bool.self, forKey: .colourFix) ?? true
         tileSize = try c.decodeIfPresent(Int.self, forKey: .tileSize) ?? 0
-        format = try c.decodeIfPresent(ImageOutputFormat.self, forKey: .format) ?? .png
-        quality = try c.decodeIfPresent(Double.self, forKey: .quality) ?? 0.9
-        nameTemplate = try c.decodeIfPresent(String.self, forKey: .nameTemplate) ?? Self.defaultNameTemplate
-        folder = try c.decodeIfPresent(ImageOutputFolder.self, forKey: .folder) ?? .nextToSource
         hone = try c.decodeIfPresent(HoneParams.self, forKey: .hone) ?? HoneParams(mode: .auto, scale: .x2)
+        mix = min(1, max(0, try c.decodeIfPresent(Double.self, forKey: .mix) ?? 1))
+        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
     }
 
-    /// The store models this job reads (the remove dialog counts queued jobs with these).
+    /// A stage added with `+ Add stage`: ×1 (DRCT has no ×1: ×2), SeedVR2 at 8-bit.
+    public static func added(_ m: ImageModel) -> ImageStageSettings {
+        ImageStageSettings(model: m, precision: m == .seedvr2 ? .q8 : nil, scale: m.validScales.contains(1) ? 1 : 2)
+    }
+
+    /// The scale clamped to what the model supports (the nearest supported one).
+    public var validScale: Int {
+        let ok = model.validScales
+        return ok.contains(scale) ? scale : ok.min { abs($0 - scale) < abs($1 - scale) }!
+    }
+
+    /// The store models this stage reads (the remove dialog counts queued jobs with these).
     public var modelIds: [String] {
         switch model {
         case .seedvr2: [StoreModels.seedvr2(seedModel)]
@@ -143,7 +146,7 @@ public struct ImageJobSettings: Codable, Equatable, Sendable {
         }
     }
 
-    /// What the store must hold for this job, with the SeedVR2 precision that will run (`installed` decides when the asked one is missing).
+    /// What the store must hold for this stage, with the SeedVR2 precision that will run (`installed` decides when the asked one is missing).
     public func need(installed: InstalledModels) throws -> ModelNeed {
         switch model {
         case .seedvr2:
@@ -154,11 +157,76 @@ public struct ImageJobSettings: Codable, Equatable, Sendable {
         case .hone: return .hone
         }
     }
+}
 
-    /// The scale clamped to what the model supports (the nearest supported one).
-    public var validScale: Int {
-        let ok = model.validScales
-        return ok.contains(scale) ? scale : ok.min { abs($0 - scale) < abs($1 - scale) }!
+/// Everything the stage cards and the Output box edit: 1…`maxStages` stages (`stages`) and the output fields they share.
+/// A persisted job or preset of today's flat single-model shape (no `stages` key) decodes as ONE stage.
+public struct ImageJobSettings: Codable, Equatable, Sendable {
+    public static let defaultNameTemplate = "{name}_{model}_{scale}"
+    /// The engine's limit (`bad_request` above it).
+    public static let maxStages = 4
+
+    public var stages: [ImageStageSettings]
+    public var format: ImageOutputFormat
+    /// 0.5…1 (JPEG / HEIC).
+    public var quality: Double
+    public var nameTemplate: String
+    public var folder: ImageOutputFolder
+
+    public init(stages: [ImageStageSettings], format: ImageOutputFormat = .png, quality: Double = 0.9,
+                nameTemplate: String = ImageJobSettings.defaultNameTemplate, folder: ImageOutputFolder = .nextToSource) {
+        self.stages = stages; self.format = format; self.quality = quality; self.nameTemplate = nameTemplate; self.folder = folder
+    }
+
+    /// One stage of `model` (the CLI's single-model commands and the single-model presets).
+    public init(model: ImageModel, seedModel: SeedModel = .b3, precision: SeedPrecision? = nil, scale: Int = 2, seedMode: ImageSeedMode = .auto,
+                seed: UInt64 = 0, colourFix: Bool = true, tileSize: Int = 0, format: ImageOutputFormat = .png, quality: Double = 0.9,
+                nameTemplate: String = ImageJobSettings.defaultNameTemplate, folder: ImageOutputFolder = .nextToSource,
+                hone: HoneParams = HoneParams(mode: .auto, scale: .x2)) {
+        self.init(stages: [ImageStageSettings(model: model, seedModel: seedModel, precision: precision, scale: scale, seedMode: seedMode, seed: seed,
+                                              colourFix: colourFix, tileSize: tileSize, hone: hone)],
+                  format: format, quality: quality, nameTemplate: nameTemplate, folder: folder)
+    }
+
+    private enum CodingKeys: String, CodingKey { case stages, format, quality, nameTemplate, folder }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        if let list = try c.decodeIfPresent([ImageStageSettings].self, forKey: .stages), !list.isEmpty { stages = list }
+        else { stages = [try ImageStageSettings(from: decoder)] }      // the flat shape: the model keys sit next to the output keys
+        format = try c.decodeIfPresent(ImageOutputFormat.self, forKey: .format) ?? .png
+        quality = try c.decodeIfPresent(Double.self, forKey: .quality) ?? 0.9
+        nameTemplate = try c.decodeIfPresent(String.self, forKey: .nameTemplate) ?? Self.defaultNameTemplate
+        folder = try c.decodeIfPresent(ImageOutputFolder.self, forKey: .folder) ?? .nextToSource
+    }
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(stages, forKey: .stages); try c.encode(format, forKey: .format); try c.encode(quality, forKey: .quality)
+        try c.encode(nameTemplate, forKey: .nameTemplate); try c.encode(folder, forKey: .folder)
+    }
+
+    /// Stage `index`, nil when there is none (a card that is being removed is still drawn once with its old index).
+    public func stage(at index: Int) -> ImageStageSettings? { stages.indices.contains(index) ? stages[index] : nil }
+
+    /// The stages that run (bypassed ones are skipped), in order, with their index in `stages`.
+    public var enabledStages: [(index: Int, stage: ImageStageSettings)] {
+        stages.enumerated().filter { $0.element.enabled }.map { (index: $0.offset, stage: $0.element) }
+    }
+
+    /// Product of the enabled stages' scales (×1 with none).
+    public var totalScale: Int { enabledStages.reduce(1) { $0 * $1.stage.validScale } }
+
+    /// The store models the enabled stages read, without repeats (the remove dialog counts queued jobs with these).
+    public var modelIds: [String] {
+        var seen = Set<String>()
+        return enabledStages.flatMap(\.stage.modelIds).filter { seen.insert($0).inserted }
+    }
+
+    /// What the store must hold for each enabled stage (same order), with the SeedVR2 precision that will run.
+    public func needs(installed: InstalledModels) throws -> [ModelNeed] { try enabledStages.map { try $0.stage.need(installed: installed) } }
+
+    /// One seed per stage (index-aligned with `stages`): drawn from `generator` for an `.auto` generative stage, the stage's own seed when fixed.
+    public func drawSeeds(_ generator: () -> UInt64) -> [UInt64] {
+        stages.map { $0.seedMode == .auto ? ($0.model.usesSeed ? generator() : 0) : $0.seed }
     }
 }
 
@@ -179,27 +247,59 @@ public struct ImageRegion: Codable, Equatable, Sendable {
 public struct ImageJobSpec: Codable, Equatable, Sendable {
     public var settings: ImageJobSettings
     public var region: ImageRegion?
-    /// The concrete seed of this job: drawn when the job is queued (`.auto`), else the settings' seed. A retry reuses it.
-    public var seed: UInt64
+    /// The concrete seeds of this job, one per stage (index-aligned with `settings.stages`): drawn when the job is queued (`.auto`), else the
+    /// stage's seed. A retry reuses them.
+    public var seeds: [UInt64]
     /// Facts of the source image read when the job was queued (size, format, colour profile).
     public var probe: ImageProbe
 
-    public init(settings: ImageJobSettings, region: ImageRegion? = nil, seed: UInt64, probe: ImageProbe) {
-        self.settings = settings; self.region = region; self.seed = seed; self.probe = probe
+    public init(settings: ImageJobSettings, region: ImageRegion? = nil, seeds: [UInt64], probe: ImageProbe) {
+        self.settings = settings; self.region = region; self.seeds = seeds; self.probe = probe
+    }
+
+    private enum CodingKeys: String, CodingKey { case settings, region, seeds, seed, probe }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        settings = try c.decode(ImageJobSettings.self, forKey: .settings)
+        region = try c.decodeIfPresent(ImageRegion.self, forKey: .region)
+        probe = try c.decode(ImageProbe.self, forKey: .probe)
+        let legacy = try c.decodeIfPresent(UInt64.self, forKey: .seed)       // jobs of the single-model shape stored one seed
+        var list = try c.decodeIfPresent([UInt64].self, forKey: .seeds) ?? legacy.map { [$0] } ?? []
+        while list.count < settings.stages.count { list.append(settings.stages[list.count].seed) }
+        seeds = list
+    }
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(settings, forKey: .settings); try c.encodeIfPresent(region, forKey: .region)
+        try c.encode(seeds, forKey: .seeds); try c.encode(probe, forKey: .probe)
+    }
+
+    /// The seed of stage `index`.
+    public func seed(of index: Int) -> UInt64 { index < seeds.count ? seeds[index] : settings.stages[index].seed }
+
+    /// The seeds of the generative enabled stages, in stage order (what the done card shows).
+    public var usedSeeds: [UInt64] { settings.enabledStages.filter { $0.stage.model.usesSeed }.map { seed(of: $0.index) } }
+
+    /// The same job with fresh seeds for the `.auto` stages (a duplicate); fixed stages keep theirs.
+    public func redrawingAutoSeeds(_ generator: () -> UInt64) -> ImageJobSpec {
+        var n = self
+        for (i, st) in settings.stages.enumerated() where st.seedMode == .auto && st.model.usesSeed { n.seeds[i] = generator() }
+        return n
     }
 }
 
 /// What a finished image job reports on its card: time, seed, output size (and file size).
 public struct ImageResultTags: Equatable, Sendable {
     public var seconds: Double
-    public var seed: UInt64?
+    /// The seeds of the generative stages (none for DRCT / Hone only).
+    public var seeds: [UInt64]
     public var width: Int
     public var height: Int
     public var bytes: Int64?
-    /// `41 s · seed 214035 · 4096×3072 · 12.4 MB`
+    /// `41 s · seed 214035 · 4096×3072 · 12.4 MB` (`seeds 1, 2` with two generative stages)
     public var line: String {
         var parts = [Estimate.format(seconds)]
-        if let seed { parts.append("seed \(seed)") }
+        if !seeds.isEmpty { parts.append((seeds.count == 1 ? "seed " : "seeds ") + seeds.map(String.init).joined(separator: ", ")) }
         parts.append("\(width)×\(height)")
         if let bytes { parts.append(ImageText.fileSize(bytes)) }
         return parts.joined(separator: " · ")
@@ -219,7 +319,7 @@ public extension Job {
     /// Time, seed, size of a done image job (nil before it has run).
     var imageTags: ImageResultTags? {
         guard let spec = image, let r = record(for: ImageJobSpec.stepID) else { return nil }
-        return ImageResultTags(seconds: r.seconds, seed: spec.settings.model.usesSeed ? (r.seed.map { UInt64($0) } ?? spec.seed) : nil,
+        return ImageResultTags(seconds: r.seconds, seeds: spec.usedSeeds,
                                width: r.width, height: r.height, bytes: outputBytes)
     }
 }
@@ -235,15 +335,10 @@ public extension ImageJobSpec {
 /// format; characters that cannot be in a file name become `_`; a name taken on disk or by another queued job gets `_2`, `_3`
 /// (`OutputNaming.unique`, the same collision rule as video). The name is frozen once, when the job is queued.
 public enum ImageOutputNaming {
-    /// `{model}`: `SeedVR2-3B`, `SeedVR2-7B`, `SeedVR2-7B-sharp`, `VOSR`, `DRCT`, `Hone`.
+    /// `{model}`: the enabled stages' short names joined by `+` (`VOSR+SVR2`, `DRCT`); `Image` when every stage is bypassed.
     public static func modelToken(_ s: ImageJobSettings) -> String {
-        switch s.model {
-        case .seedvr2:
-            switch s.seedModel { case .b3: "SeedVR2-3B"; case .b7: "SeedVR2-7B"; case .b7sharp: "SeedVR2-7B-sharp" }
-        case .vosr: "VOSR"
-        case .drct: "DRCT"
-        case .hone: "Hone"
-        }
+        let names = s.enabledStages.map { $0.stage.model.shortName }
+        return names.isEmpty ? "Image" : names.joined(separator: "+")
     }
 
     /// `{date}`: `yyyy-MM-dd`.
@@ -257,7 +352,7 @@ public enum ImageOutputNaming {
         let name = OutputNaming.sanitise(source.deletingPathExtension().lastPathComponent, replacing: "_")
         var s = template.trimmingCharacters(in: .whitespaces)
         if s.isEmpty { s = ImageJobSettings.defaultNameTemplate }
-        let map: [(String, String)] = [("{name}", name), ("{model}", modelToken(settings)), ("{scale}", "x\(settings.scale)"),
+        let map: [(String, String)] = [("{name}", name), ("{model}", modelToken(settings)), ("{scale}", "x\(settings.totalScale)"),
                                        ("{seed}", String(seed)), ("{date}", dateString(date))]
         for (k, v) in map { s = s.replacingOccurrences(of: k, with: v) }
         s = OutputNaming.sanitise(s, replacing: "_")

@@ -58,8 +58,9 @@ public enum ImageUIRules {
         }
     }
 
-    /// The settings after the model button picked `m`: SeedVR2 gets a variant and precision, a scale the model lacks falls back to ×4.
-    public static func switching(_ s: ImageJobSettings, to m: ImageModel) -> ImageJobSettings {
+    /// The stage after the model button picked `m`: SeedVR2 gets a precision, a scale the model lacks falls back to ×4 (the card's previous
+    /// model decided; a stage that was added keeps its own ×1 / ×2 start).
+    public static func switching(_ s: ImageStageSettings, to m: ImageModel) -> ImageStageSettings {
         var n = s
         n.model = m
         if m == .seedvr2 { n.precision = n.precision ?? .q8 }
@@ -67,22 +68,24 @@ public enum ImageUIRules {
         return n
     }
 
-    /// `VOSR×4` / `SVR2×2`: the chain token of an image card.
-    public static func chain(_ s: ImageJobSettings) -> String { "\(s.model.shortName)×\(s.scale)" }
-
     /// `SeedVR2 3B` for the SeedVR2 variant, else the menu name (the Install button and the Models focus).
-    public static func installName(_ s: ImageJobSettings) -> String {
+    public static func installName(_ s: ImageStageSettings) -> String {
         s.model == .seedvr2 ? "SeedVR2 \(s.seedModel.label)" : s.model.menuName
     }
 
-    /// True when the store holds what the settings need (the model card shows the yellow message and the Install button otherwise).
-    public static func isInstalled(_ s: ImageJobSettings, installed: InstalledModels) -> Bool {
+    /// True when the store holds what the stage needs (its card shows the yellow message and the Install button otherwise).
+    public static func isInstalled(_ s: ImageStageSettings, installed: InstalledModels) -> Bool {
         guard let need = try? s.need(installed: installed) else { return false }
         return need.isInstalled(in: installed)
     }
 
-    /// What the settings ask the store for, whether or not it is installed (SeedVR2 at the asked precision, 8-bit by default).
-    public static func requestedNeed(_ s: ImageJobSettings) -> ModelNeed {
+    /// True when every enabled stage of the job is installed (the preview and the queue wait for nothing else).
+    public static func isInstalled(_ s: ImageJobSettings, installed: InstalledModels) -> Bool {
+        s.enabledStages.allSatisfy { isInstalled($0.stage, installed: installed) }
+    }
+
+    /// What the stage asks the store for, whether or not it is installed (SeedVR2 at the asked precision, 8-bit by default).
+    public static func requestedNeed(_ s: ImageStageSettings) -> ModelNeed {
         switch s.model {
         case .seedvr2: .seedvr2(s.seedModel, s.precision ?? .q8)
         case .vosr: .vosr
@@ -91,8 +94,8 @@ public enum ImageUIRules {
         }
     }
 
-    /// The yellow message on top of the model card: `VOSR 2.0 is not installed (3.49 GB from the model store).` nil when installed.
-    public static func notInstalledMessage(_ s: ImageJobSettings, installed: InstalledModels) -> String? {
+    /// The yellow message on top of a stage card: `VOSR 2.0 is not installed (3.49 GB from the model store).` nil when installed.
+    public static func notInstalledMessage(_ s: ImageStageSettings, installed: InstalledModels) -> String? {
         guard !isInstalled(s, installed: installed) else { return nil }
         let size = installed.bytes(of: requestedNeed(s)).map { String(format: " (%.2f GB from the model store)", Double($0) / 1e9) } ?? ""
         return "\(installName(s)) is not installed\(size)." + (s.model == .hone ? " It also installs by itself the first time a render needs it." : "")

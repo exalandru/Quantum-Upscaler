@@ -1,6 +1,6 @@
 import Foundation
 
-/// A named set of image job settings (QIU's presets): three built-ins that are never stored, plus user presets in `Paths.imagePresetsDir`.
+/// A named set of image job settings (QIU's presets): four built-ins that are never stored, plus user presets in `Paths.imagePresetsDir`.
 public struct ImagePreset: Codable, Equatable, Identifiable, Sendable {
     public var name: String
     public var settings: ImageJobSettings
@@ -35,11 +35,15 @@ public enum ImagePresetError: Error, Equatable, LocalizedError {
 }
 
 public enum ImagePresets {
-    /// Faithful ×4 = DRCT ×4 PNG; Generative ×2 = SeedVR2 3B ×2 PNG; VOSR ×4 = VOSR ×4 PNG.
+    /// Faithful ×4 = DRCT ×4 PNG; Generative ×2 = SeedVR2 3B ×2 PNG; VOSR ×4 = VOSR ×4 PNG; Clean + texture = VOSR ×4 → SeedVR2 3B ×1 at Mix 60 %.
     public static let builtIns: [ImagePreset] = [
         ImagePreset(name: "Faithful ×4", settings: ImageJobSettings(model: .drct, scale: 4, format: .png), builtIn: true),
         ImagePreset(name: "Generative ×2", settings: ImageJobSettings(model: .seedvr2, seedModel: .b3, precision: .q8, scale: 2, format: .png), builtIn: true),
         ImagePreset(name: "VOSR ×4", settings: ImageJobSettings(model: .vosr, scale: 4, format: .png), builtIn: true),
+        ImagePreset(name: "Clean + texture", settings: ImageJobSettings(stages: [
+            ImageStageSettings(model: .vosr, scale: 4),
+            ImageStageSettings(model: .seedvr2, seedModel: .b3, precision: .q8, scale: 1, mix: 0.6),
+        ], format: .png), builtIn: true),
     ]
     static var builtInNames: Set<String> { Set(builtIns.map(\.name)) }
 

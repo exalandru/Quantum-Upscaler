@@ -70,13 +70,11 @@ struct InspectorView: View {
 
     // MARK: resolution chip
     func resChip(_ link: Resolution.Link, stage: Stage) -> some View {
-        HStack(spacing: 8) {
+        StageSizeLine {
             Tag(text: link.size.label, style: link.downscales ? .warn : .plain, mono: true)
             Text(link.bypassed ? "\(stage.kind.title) bypassed" : "after \(stage.kind.title)").font(Theme.fontXS()).foregroundStyle(Theme.faint)
             if link.downscales { Tag(text: "downscales the previous stage", style: .warn) }
         }
-        .padding(.leading, 22).frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(Rectangle().fill(Theme.line).frame(width: 1, height: 18).padding(.trailing, 4), alignment: .leading)
     }
 
     // MARK: add stage
@@ -230,8 +228,7 @@ struct StageCard: View {
 
     var header: some View {
         HStack(spacing: Theme.s2) {
-            Text("⠿").foregroundStyle(Theme.faint).help("Drag to reorder")
-                .draggable("stage:\(stage.id.uuidString)")
+            StageGrip(payload: "stage:\(stage.id.uuidString)")
             Text("\(index + 1)").font(Theme.mono).foregroundStyle(Theme.faint)
             Text(stage.kind.title).fontWeight(.semibold).frame(maxWidth: .infinity, alignment: .leading)
             IconButton(symbol: "arrow.up", help: "Move up") { app.editPipeline { p in if index > 0 { p.swapAt(index, index - 1) } } }

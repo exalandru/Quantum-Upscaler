@@ -25,6 +25,8 @@ public struct RunProgress: Equatable, Sendable {
     public var waitingForMemory: Bool
     /// Free memory the SeedVR2 step waits for (estimated peak + headroom).
     public var neededMemoryGB: Double = 0
+    /// Image jobs: tiles per enabled stage (planned, then the engine's `started` counts); `stepNumber` / `stepCount` are the stage k of n.
+    public var stageTiles: [Int] = []
 }
 
 /// Sequential queue. One job at a time (the GPU and the 96 GB cannot hold two SeedVR2 runs). The jobs directory is the
@@ -72,6 +74,8 @@ public final class QueueController {
     @ObservationIgnored public var seedGenerator: () -> Int = { Int.random(in: 1...999_999) }
     /// The concrete seed of an image job with Auto seed, drawn when the job is queued.
     @ObservationIgnored var imageSeedGenerator: () -> UInt64 = { UInt64.random(in: 0..<(1 << 31)) }
+    /// Tiles per enabled stage of the running image job (the planned counts, replaced by the engine's `started`): the progress fraction weighs by them.
+    @ObservationIgnored var imageStageTiles: [Int] = []
     @ObservationIgnored public var jetsamLookup: @Sendable (Int32, Date) -> Bool = { SystemInfo.jetsamLogMentions(pid: $0, since: $1) }
     @ObservationIgnored var peakSeenGB = 0.0
 
@@ -219,7 +223,7 @@ public final class QueueController {
         j.id = Job.makeID(); j.state = .ready; j.records = []; j.error = nil; j.failedStep = nil; j.outputPath = nil; j.outputBytes = nil
         j.startedAt = nil; j.finishedAt = nil; j.createdAt = Date(); j.previewRange = nil; j.previewOf = nil
         j.reservedPath = nil; j.outputName = nil
-        if var spec = j.image, spec.settings.seedMode == .auto { spec.seed = imageSeedGenerator(); j.image = spec }
+        if let spec = j.image { j.image = spec.redrawingAutoSeeds(imageSeedGenerator) }
         j.pipeline = j.pipeline.map { var s = $0; s.id = UUID(); return s }
         j.order = (visibleJobs.map(\.order).max() ?? 0) + 1
         j.outputName = frozenName(for: j)
@@ -609,8 +613,22 @@ public final class QueueController {
 
     func apply(_ ev: EngineEvent, jobID: String, stepID: String, kind: StageKind?) {
         guard var p = progress, p.jobID == jobID, p.stepID == stepID else { return }
-        // Image engine: "loading <weights>" keeps the tile count the `started` event gave.
-        if case .progress(let phase, _, _, _) = ev, phase.hasPrefix("load-") { p.phase = phase; progress = p; return }
+        // Image engine: `started` plans the chain, `imageProgress` is stage k (of the enabled ones), tile t of n; "load-<weights>" keeps the counts.
+        if case .imageStarted(_, let stageTiles, _, _) = ev {
+            imageStageTiles = stageTiles
+            p.stageTiles = stageTiles
+            p.total = stageTiles.first ?? 1; p.phase = "start"; progress = p; return
+        }
+        if case .imageProgress(let stage, let tile, let tiles, let phase) = ev {
+            p.stepNumber = max(1, min(stage, p.stepCount)); p.phase = phase
+            if phase.hasPrefix("load-") { progress = p; return }
+            p.done = tile; p.total = max(1, tiles)
+            let before = imageStageTiles.prefix(max(0, stage - 1)).reduce(0, +)
+            let all = imageStageTiles.reduce(0, +)
+            p.fraction = all > 0 ? min(1, Double(before + tile) / Double(all)) : Double(tile) / Double(max(1, tiles))
+            p.waitingForMemory = false
+            progress = p; return
+        }
         if case .progress(let phase, let done, let total, _) = ev {
             p.phase = phase; p.done = done; p.total = total
             p.fraction = kind.map { ProgressParser.stageFraction(kind: $0, phase: phase, done: done, total: total) }

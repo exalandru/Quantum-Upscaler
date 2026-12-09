@@ -36,11 +36,25 @@ struct ImageViewerBar: View {
             .overlay(RoundedRectangle(cornerRadius: Theme.radius).stroke(img.previewRegionOn ? Theme.accentLine : Theme.line, lineWidth: 1))
         }
     }
+    /// A / B: a menu with the sides listed by section (Source; Preview region: stages and Final; Finished jobs: their stage pictures and Final).
     func picker(prefix: String, side: ImageSide, set: @escaping (ImageSide) -> Void) -> some View {
         let opts = img.sideOptions
-        let title = opts.first { $0.side == side }?.label ?? "Source"
-        return SelectMenu(title: "\(prefix) · \(title)", width: 124) {
-            ForEach(Array(opts.enumerated()), id: \.offset) { _, o in Button("\(prefix) · \(o.label)") { set(o.side) } }
+        let title = opts.first { $0.side == side }?.title ?? "Source"
+        return SelectMenu(title: "\(prefix) · \(title)") {
+            ForEach([ImageSideSection.source, .previewRegion, .finishedJobs], id: \.self) { sec in
+                let items = opts.filter { $0.section == sec }
+                if !items.isEmpty {
+                    Section(sec.rawValue) {
+                        ForEach(Array(items.enumerated()), id: \.offset) { _, o in
+                            // a Toggle draws the check mark of the picked side in the native menu
+                            Toggle(isOn: Binding(get: { o.side == side }, set: { _ in set(o.side) })) {
+                                Text("\(prefix) · \(o.label)")
+                                if let d = o.detail { Text(d) }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -119,10 +133,13 @@ struct ImageStageView: View {
         }()
         let ctr = img.shownCenter(in: box)
         let off = CGSize(width: (0.5 - ctr.x) * disp.width, height: (0.5 - ctr.y) * disp.height)
-        let mainURL: URL = { if case .job = side { return img.imageURL(for: side) ?? c.url }; return c.url }()
+        // A finished job's picture is a whole one; a preview side is only the rendered region, drawn over the source inside that region.
+        let isJob: Bool = { switch side { case .job, .jobStage: return true; default: return false } }()
+        let mainURL: URL = isJob ? (img.imageURL(for: side) ?? c.url) : c.url
         let main = ThumbCache.image(mainURL, maxPixel: maxPixel)
         var patch: (image: NSImage, rect: CGRect)?
-        if side == .preview, case .ready(let url, _, let r) = img.previewState, let pi = ThumbCache.image(url, maxPixel: 2048) {
+        let isPreview: Bool = { switch side { case .previewStage, .previewFinal: return true; default: return false } }()
+        if isPreview, case .ready(_, _, let r) = img.previewState, let url = img.imageURL(for: side), let pi = ThumbCache.image(url, maxPixel: 2048) {
             let sx = disp.width / CGFloat(c.probe.width), sy = disp.height / CGFloat(c.probe.height)
             patch = (pi, CGRect(x: CGFloat(r.x) * sx, y: CGFloat(r.y) * sy, width: CGFloat(r.w) * sx, height: CGFloat(r.h) * sy))
         }
@@ -158,36 +175,44 @@ struct ImageStageView: View {
 
     func labels(_ c: OpenImage) -> some View {
         VStack { HStack(alignment: .top) {
-            label { Text("A").fontWeight(.semibold).foregroundStyle(Theme.text); Text(aText(c)) }
+            label { sideLabel("A", img.sideA, c) }
             Spacer(minLength: 0)
             label { bLabel(c) }
         }; Spacer() }.padding(14)
     }
-    func aText(_ c: OpenImage) -> String {
-        switch img.sideA {
-        case .source: "Source · \(c.probe.width)×\(c.probe.height)"
-        case .preview: "Preview"
-        case .job: "Job output"
+    /// What a side is called on the viewer (the picker's label without the `A · ` prefix) plus the time of a ready preview.
+    func sideText(_ side: ImageSide, _ c: OpenImage) -> String {
+        switch side {
+        case .source: return "Source · \(c.probe.width)×\(c.probe.height)"
+        case .previewStage, .previewFinal, .jobStage, .job:
+            return img.sideOptions.first { $0.side == side }?.label ?? "Preview"
         }
     }
+    func aText(_ c: OpenImage) -> String { sideText(img.sideA, c) }
     func b(_ s: String) -> some View { Text(s).fontWeight(.semibold).foregroundStyle(Theme.text) }
+    func isPreviewSide(_ side: ImageSide) -> Bool { switch side { case .previewStage, .previewFinal: true; default: false } }
+
+    /// The preview state a preview side adds to its label: `· 4.1 s`, `· region · stage 2/3 rendering…`, `· waiting for the queue`, `not installed`.
+    @ViewBuilder func previewSuffix(_ side: ImageSide, _ c: OpenImage) -> some View {
+        let name = sideText(side, c)
+        switch img.previewState {
+        case .notInstalled: Text(name); Tag(text: "not installed", style: .down, height: 18)
+        case .rendering(let k, let n): Spinner(); Text(n > 1 ? "region · stage \(k)/\(n) rendering…" : "\(name) · region · rendering…")
+        case .paused: Text("\(name) · waiting for the queue")
+        case .ready(_, let sec, _): Text("\(name) · \(PreviewLabel.time(sec))")
+        case .failed(let m): Text("Preview failed").foregroundStyle(Theme.down).help(m)
+        case .idle: Text(img.previewRegionOn ? name : "Preview off")
+        }
+    }
+    @ViewBuilder func sideLabel(_ prefix: String, _ side: ImageSide, _ c: OpenImage) -> some View {
+        b(prefix)
+        if isPreviewSide(side) { previewSuffix(side, c) } else { Text(sideText(side, c)) }
+    }
     @ViewBuilder func bLabel(_ c: OpenImage) -> some View {
         if img.viewMode == .ab && !img.abShowsB {
             b("A"); Text("(click for B)")
         } else {
-            switch img.sideB {
-            case .preview:
-                switch img.previewState {
-                case .notInstalled: b("B"); Text("Preview"); Tag(text: "not installed", style: .down, height: 18)
-                case .rendering: Spinner(); b("B"); Text("Preview · region · rendering…")
-                case .paused: b("B"); Text("Preview · waiting for the queue")
-                case .ready(_, let sec, _): b("B"); Text("Preview · \(img.settings.model.shortName) ×\(img.settings.scale) · \(PreviewLabel.time(sec))")
-                case .failed(let m): b("B"); Text("Preview failed").foregroundStyle(Theme.down).help(m)
-                case .idle: b("B"); Text(img.previewRegionOn ? "Preview" : "Preview off")
-                }
-            case .source: b("B"); Text("Source · \(c.probe.width)×\(c.probe.height)")
-            case .job: b("B"); Text("Job output")
-            }
+            sideLabel("B", img.sideB, c)
         }
     }
     func label<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {

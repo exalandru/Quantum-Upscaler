@@ -92,7 +92,7 @@ public final class EngineProcess: Sendable {
                 func handle(_ line: String) {
                     guard let ev = parse(line) else { return }
                     switch ev {
-                    case .done: result.done = ev
+                    case .done, .imageDone: result.done = ev
                     case .error(let m): result.lastError = m
                     default: break
                     }

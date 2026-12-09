@@ -277,7 +277,7 @@ final class AppModel: JobNotifier {
     func closeModels() { showModels = false }
 
     /// The sheet for the model an image setting needs ("Install <model>…" on the model card): its row is focused.
-    func openModels(forImage s: ImageJobSettings) {
+    func openModels(forImage s: ImageStageSettings) {
         let ids = s.modelIds
         let row = models.rows.first { r in ids.contains { r.modelIds.contains($0) } }
         openModels(focus: row.map { ModelsFocus(target: $0.id, reason: "Image mode: \(ImageUIRules.installName(s)) is not installed.") })

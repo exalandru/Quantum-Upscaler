@@ -539,18 +539,23 @@ struct JobCard: View {
         }
     }
 
-    /// Image cards (QIU's): model colour square + `VOSR×4`.
+    /// Image cards: one token per enabled stage, `■ VOSR×4 → ■ SVR2×1 60%` (the model's colour square before each; Mix only below 100 %).
     var imageChain: some View {
         let s = job.image?.settings
+        let enabled = s?.enabledStages ?? []
         return HStack(spacing: 6) {
-            ModelDot(color: Color(hex: s?.model.colourHex ?? 0x5eb8ff))
-            Text(s.map(ImageUIRules.chain) ?? "").font(Theme.mono).foregroundStyle(Theme.muted)
-        }.help(s.map { "\($0.model.menuName) ×\($0.scale)" } ?? "")
+            ForEach(Array(enabled.enumerated()), id: \.offset) { k, e in
+                if k > 0 { Text("→").font(Theme.mono).foregroundStyle(Theme.faint) }
+                ModelDot(color: Color(hex: e.stage.model.colourHex))
+                Text(s.map { ImageStageChain.token($0, at: e.index) } ?? "").font(Theme.mono).foregroundStyle(Theme.muted).lineLimit(1)
+            }
+        }.help(s.map(ImageStageChain.finalChain) ?? "")
     }
 
     @ViewBuilder var imageProgress: some View {
-        if job.state == .running, let p = progress {
-            ProgressBars(segments: [(p.fraction, Color(hex: job.image?.settings.model.colourHex ?? 0x5eb8ff))])
+        if job.state == .running, let p = progress, let e = job.image?.settings.enabledStages, !e.isEmpty {
+            let segs = p.stageTiles.count == e.count ? ImageStageChain.barSegments(stageTiles: p.stageTiles, stage: p.stepNumber, done: p.done) : [p.fraction]
+            ProgressBars(segments: Array(zip(segs, e.map { Color(hex: $0.stage.model.colourHex) })))
         }
     }
 
@@ -581,12 +586,15 @@ struct JobCard: View {
         let spec = job.image
         switch job.state {
         case .running:
-            if let p = progress, p.total > 0 { Tag(text: "tile \(p.done)/\(p.total)", style: .acc) } else { Tag(text: "Starting…", style: .acc) }
+            if let p = progress, p.total > 0 {
+                Tag(text: (p.stepCount > 1 ? "stage \(p.stepNumber)/\(p.stepCount) · " : "") + "tile \(p.done)/\(p.total)", style: .acc)
+            } else { Tag(text: "Starting…", style: .acc) }
             if let r = app.image.remainingSeconds(of: job, progress: progress) { Tag(text: ImageUIRules.approx(r) + " left") }
         case .ready:
             if let spec {
-                let s = spec.settings.validScale
+                let s = spec.settings.totalScale
                 Tag(text: "\(spec.probe.width * s)×\(spec.probe.height * s)", mono: true)
+                if spec.settings.enabledStages.count > 1 { Tag(text: "\(spec.settings.enabledStages.count) stages") }
                 if spec.settings.format != .png { Tag(text: spec.settings.format == .tiff16 ? "TIFF 16-bit" : spec.settings.format.label) }
             }
         case .failed:
@@ -596,7 +604,7 @@ struct JobCard: View {
         case .done:
             let t = job.imageTags
             Tag(text: "done" + (t.map { " · " + Estimate.format($0.seconds) } ?? ""), style: .live)
-            if let seed = t?.seed { Tag(text: "seed \(seed)") }
+            ForEach(Array((t?.seeds ?? []).enumerated()), id: \.offset) { _, seed in Tag(text: "seed \(seed)") }     // one tag per generative stage: they wrap
         }
     }
 
