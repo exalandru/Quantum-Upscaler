@@ -55,6 +55,43 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
+## VOSR 2.0 (image mode) — Apache License 2.0
+
+- **Copyright**: the VOSR authors (repository cswry/VOSR).
+- **Use**: generative one-step super-resolution for stills. Weights from Hugging Face `CSWRY/VOSR` @ revision
+  `f24b3061b7f350b81e1907bdcfc27f71fb4ff3f3`, republished unmodified in layout by the `quantum-suite` organisation and
+  installed through the shared model store. The Swift port is in `src/engine/Sources/VOSRMLX`; the reference code
+  (`cswry/VOSR` @ `516f292b99cf23c76fdc33351e86dc4f97711fe8`) is not shipped.
+- https://github.com/cswry/VOSR
+
+## Qwen-Image 2D VAE (part of VOSR 2.0) — Apache License 2.0
+
+- **Copyright**: the Qwen team (Alibaba).
+- **Use**: VOSR's VAE (`Qwen-Image-vae-2d`, from the `CSWRY/VOSR` weights repo), ported to Swift in `VOSRMLX`.
+- https://huggingface.co/Qwen
+
+## DINOv2 (part of VOSR 2.0) — Apache License 2.0
+
+- **Copyright**: Meta AI (repository facebookresearch/dinov2).
+- **Use**: VOSR conditioning; the official `dinov2_vitl14_pretrain.pth` weights converted to safetensors. Swift port in
+  `src/engine/Sources/VOSRMLX/DINOv2.swift`.
+- https://github.com/facebookresearch/dinov2
+
+## DRCT (architecture) — MIT License
+
+- **Copyright**: Copyright (c) 2024 Chia-Ming Lee (repository ming053l/DRCT).
+- **Use**: the DRCT-L architecture ported to Swift (`src/engine/Sources/DRCTMLX`). Upstream code is not shipped.
+- https://github.com/ming053l/DRCT
+
+## 4xNomos2_hq_drct-l weights (image mode) — CC-BY-4.0, attribution required
+
+- **Use**: the faithful ×4 super-resolution weights (`Phips/4xNomos2_hq_drct-l` @
+  `b2a537e13edc4c1108506df04ee0807ffc927d74`, file `4xNomos2_hq_drct-l.safetensors`), installed through the shared
+  model store from the `quantum-suite` organisation.
+- **Attribution**: "4xNomos2_hq_drct-l" by Philip Hofmann (Phhofm), https://huggingface.co/Phips/4xNomos2_hq_drct-l,
+  licensed under CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/). Changes: converted from fp32 to fp16;
+  tensor names, shapes and values (apart from the rounding) unchanged.
+
 ## Media I/O — Apple system frameworks
 
 Upscaler reads and writes video, audio and images with the AVFoundation, VideoToolbox, CoreVideo and ImageIO frameworks that ship with
