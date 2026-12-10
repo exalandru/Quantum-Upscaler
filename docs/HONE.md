@@ -1,6 +1,6 @@
 # Hone 1.0 — Technical Specs
 
-Hone 1.0 is the fast finishing stage of the Upscaler chain (internal kind `hone`, legacy `proteus`, chain token `H4K`). The *Fast* preset is Hone only; *Balanced* is SeedVR2 3B + Hone; *Detail* is SeedVR2 7B sharp + Hone; *Detail Stable* is *Detail* with SeedVR2's temporal stabiliser on. Hone finishes to the exact target size.
+Hone 1.0 is the fast finishing stage of the Upscaler chain (internal kind `hone`, chain token `H4K` for a 3840×2160 finish; the pre-v7 internal name `proteus` is no longer decoded). The *Fast* preset is Hone only; *Balanced* is SeedVR2 3B + Hone; *Detail* is SeedVR2 7B sharp + Hone; *Detail Stable* is *Detail* with SeedVR2's temporal stabiliser on. Hone finishes to the exact target size.
 
 Sources: `src/engine/Sources/QUStages/HoneNet.swift`, `HoneMath.swift`, `Stages.swift` (HoneStage), `src/app/Sources/QUCore/Models.swift` (HoneParams / HoneScale / HoneMode), `src/app/Sources/QUCore/ModelCatalogue.swift`, `src/engine/MODEL-FORMAT.md`.
 
@@ -13,7 +13,7 @@ Sources: `src/engine/Sources/QUStages/HoneNet.swift`, `HoneMath.swift`, `Stages.
 | `model.safetensors` | 2 434 666 | `86f4714b…` | general model |
 | `model_wdn.safetensors` | 2 434 666 | `f321fe29…` | denoise twin |
 
-~5 MB total. Installed by the app by itself the first time a Hone step runs (render queue or Preview frame); the app verifies every file against the manifest before a run.
+~5 MB total. Installed by the app by itself the first time a Hone step runs (render queue, Preview frame or still-image job); the app verifies every file against the manifest before a run.
 
 - Licence: BSD-3-Clause (Xintao Wang), MLX conversion by mlx-community.
 - Engine: native Swift (QUStages), MLX (Metal), fp16 on Apple Silicon. No third-party media tool.
@@ -65,6 +65,7 @@ Weights layout: conv weights in MLX layout `[out, 3, 3, in]` (the file's layout)
 - Stabilisation: switch (fine band, ±4 frames; OFF by default)
 - Advanced: Grain (0..0.1), Grain size (Fine 0.8 / Medium 1.5 / Coarse 2.5), Recover original (0..1, default 0.2)
 - The chain token `stab` appears when stabilisation is on
+- Still images: Hone is also an image model (`HoneImageRunner`, ×1 / ×2 / ×4, no stabiliser, fixed grain seed 42, auto values estimated on the whole picture); see `src/engine/IMAGE-PROTOCOL.md`
 
 ## Performance / memory
 

@@ -1,4 +1,4 @@
-# image protocol of qu-engine (was qiu-engine) (owned by the planner; amended per brief B1e decisions)
+# Image protocol of qu-engine
 
 `qu-engine image --serve [--idle-exit SEC]` (default idle exit 900 s). One JSON object per line on stdin; events as JSON lines on
 stdout (stdout carries ONLY protocol lines; logs go to stderr). Exactly one terminal event (`done` | `error` | `cancelled`)

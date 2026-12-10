@@ -64,6 +64,10 @@ look at (at 100% or 200%) renders through the model, split against the source. *
 images (⌘-click or Shift-click to select several). Output names follow `{name}_{model}_{scale}` and never overwrite an
 earlier file.
 
+Stack models like video stages: a still can go through up to four models in one job (each stage reads the previous stage's output),
+with a per-stage **Mix** (stage 2 and later) that blends the stage back with the previous result. The built-in preset
+*Clean + texture* is VOSR ×4 followed by SeedVR2 3B ×1 at 60 % Mix. A/B and the preview can show any stage's output.
+
 ## First run: installing a model
 
 ![The Models sheet](assets/screenshots/install-model.png)
