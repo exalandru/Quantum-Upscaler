@@ -2,7 +2,7 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-/// Image facts from ImageIO properties only (no pixel decode): size, format, colour profile. Moved from QIU's QIUCore.
+/// Image facts from ImageIO properties only (no pixel decode): size, format, colour profile.
 public struct ImageProbe: Codable, Equatable, Sendable {
     public var width: Int
     public var height: Int

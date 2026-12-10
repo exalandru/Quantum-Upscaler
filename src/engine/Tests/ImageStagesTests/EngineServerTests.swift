@@ -123,7 +123,7 @@ final class ServerHarness: @unchecked Sendable {
 
     init() {
         dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("QIUServer-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("QUServer-\(UUID().uuidString)", isDirectory: true)
         try! FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         inputPath = dir.appendingPathComponent("in.png").path
         ditPath = dir.appendingPathComponent("dit.safetensors").path

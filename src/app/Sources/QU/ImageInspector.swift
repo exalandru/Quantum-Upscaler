@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 import QUCore
 
-/// Image mode, left sidebar (QIU's Inspector moved into Upscaler): settings of the current selection + the one primary button at the foot.
+/// Image mode, left sidebar (the image inspector, now part of Upscaler): settings of the current selection + the one primary button at the foot.
 struct ImageInspectorView: View {
     @Bindable var app: AppModel
     var img: ImageSession { app.image }

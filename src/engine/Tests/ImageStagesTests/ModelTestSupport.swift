@@ -26,7 +26,7 @@ enum ModelTestSupport {
 
     static func makeTempDir(_ name: String, _ test: XCTestCase) throws -> URL {
         let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("QIU-\(name)-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("QU-\(name)-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         test.addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
         return dir

@@ -1,6 +1,6 @@
 import Foundation
 
-// Still-image jobs (M6a). Moved from QIU's QIUCore (Jobs, OutputNaming, AppFormat) and adapted to QUCore: an image job is a `Job` whose
+// Still-image jobs (M6a). Image job model, output naming and format helpers, adapted to QUCore: an image job is a `Job` whose
 // `image` field is set (so it lives in the same queue, the same job store and the same card list as a video job), not a second type.
 
 /// The image models of the `qu-engine image` protocol (the `model` field), plus Hone's still-image path.
@@ -331,7 +331,7 @@ public extension ImageJobSpec {
 
 // MARK: - Output naming
 
-/// Output file naming of image jobs. Tokens `{name}` `{model}` `{scale}` `{seed}` `{date}` (QIU's template); the extension follows the
+/// Output file naming of image jobs. Tokens `{name}` `{model}` `{scale}` `{seed}` `{date}` (the default template); the extension follows the
 /// format; characters that cannot be in a file name become `_`; a name taken on disk or by another queued job gets `_2`, `_3`
 /// (`OutputNaming.unique`, the same collision rule as video). The name is frozen once, when the job is queued.
 public enum ImageOutputNaming {

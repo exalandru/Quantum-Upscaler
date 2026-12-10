@@ -189,6 +189,15 @@ guard args.count == 1, !args[0].hasPrefix("-") else {
     events.error("usage: qu-engine <stage_job.json> | --serve | image ... | convert ...")
     exit(2)
 }
+// One-shot step (`<step.json>`: SeedVR2, Hone, final, stabilise): leave when the parent that started us is gone (the app died; its pipe
+// breaks silently because SIGPIPE is ignored). A shell that stays alive keeps the process running; one that exits ends it.
+let oneShotParent = getppid()
+Thread.detachNewThread {
+    while true {
+        Thread.sleep(forTimeInterval: 1)
+        if getppid() != oneShotParent { exit(1) }
+    }
+}
 do {
     if let stage = NativeStages.stageName(ofJobAt: args[0]), stage != "seedvr2" {
         try NativeStages.run(try StageSpec.load(args[0]), events: events)

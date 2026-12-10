@@ -18,7 +18,7 @@ final class HoneImageRunnerTests: MLXTestCase {
 
     override func setUpWithError() throws {
         let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("QIUHone-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("QUHone-\(UUID().uuidString)", isDirectory: true)
         self.dir = dir
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: dir) }

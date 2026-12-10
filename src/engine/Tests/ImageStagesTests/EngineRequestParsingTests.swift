@@ -15,7 +15,7 @@ final class EngineRequestParsingTests: MLXTestCase {
 
     override func setUpWithError() throws {
         let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("QIURequest-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("QURequest-\(UUID().uuidString)", isDirectory: true)
         self.dir = dir
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: dir) }

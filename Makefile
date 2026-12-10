@@ -12,6 +12,8 @@ help:
 	@printf '%s\n' \
 		'make app            Build dist/Quantum Upscaler.app (engine + app, ad-hoc signed)' \
 		'make test           Run the engine and app test suites (several minutes)' \
+		'make test-engine    Run the engine suite only (needs the GPU)' \
+		'make test-app       Run the app suite only (about 2 minutes)' \
 		'make install        Copy the app to /Applications (refuses while Upscaler is running)' \
 		'make dmg            Package the app into dist/Quantum-Upscaler-<version>.dmg' \
 		'make run            Build and open the app' \

@@ -10,7 +10,7 @@ import XCTest
 final class ImageFileReviewFixTests: MLXTestCase {
     private func makeTempDir(_ name: String) throws -> URL {
         let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("QIUReviewFix-\(name)-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("QUReviewFix-\(name)-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
         return dir

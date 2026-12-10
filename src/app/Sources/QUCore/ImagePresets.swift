@@ -1,6 +1,6 @@
 import Foundation
 
-/// A named set of image job settings (QIU's presets): four built-ins that are never stored, plus user presets in `Paths.imagePresetsDir`.
+/// A named set of image job settings: four built-ins that are never stored, plus user presets in `Paths.imagePresetsDir`.
 public struct ImagePreset: Codable, Equatable, Identifiable, Sendable {
     public var name: String
     public var settings: ImageJobSettings

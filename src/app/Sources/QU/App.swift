@@ -4,9 +4,14 @@ import AppKit
 /// Finder "Open With" / `open -a "Quantum Upscaler" clip.mov` / dock drops arrive here as one batch (a WindowGroup's onOpenURL
 /// would be called per file and open a window for each).
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    /// The warm MLX preview engine must not outlive the app.
+    /// No engine process may outlive the app: the warm preview servers are stopped, and the running queue step and a one-shot preview
+    /// render are signalled (SIGTERM to their process group). The queue job is left as a crash would leave it.
     func applicationWillTerminate(_ notification: Notification) {
-        MainActor.assumeIsolated { AppModel.shared.mlxServer.stop(); AppModel.shared.image.renderer.stopForGPU() }
+        MainActor.assumeIsolated {
+            let m = AppModel.shared
+            m.queue.stopForQuit(); m.lane.cancelRender()
+            m.mlxServer.stop(); m.image.renderer.stopForGPU()
+        }
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {

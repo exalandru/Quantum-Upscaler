@@ -1,7 +1,7 @@
 import Foundation
 
 // What the image-mode window decides, as pure functions (M6b): model look and wording, the scales a model offers, the preview region,
-// the multi-selection of the image strip, and where an opened / dropped file goes. Moved from QIU's AppModel / AppFormat and adapted to QUCore.
+// the multi-selection of the image strip, and where an opened / dropped file goes. Adapted to QUCore.
 
 public extension ImageModel {
     /// The order of the model menu (mockup): SeedVR2, VOSR 2.0, Nomos2 DRCT-L, Hone 1.0.

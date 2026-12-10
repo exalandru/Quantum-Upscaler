@@ -259,7 +259,7 @@ final class ImageCoreTests: XCTestCase {
         var s = ImageJobSettings(model: .drct, scale: 4)
         let a = try q.addImage(url: src, settings: s)
         let b = try q.addImage(url: src, settings: s)
-        XCTAssertEqual(a.outputName, "My_Photo_DRCT_x4", "`:` cannot be in a file name: QIU's `_`")
+        XCTAssertEqual(a.outputName, "My_Photo_DRCT_x4", "`:` cannot be in a file name: it becomes `_`")
         XCTAssertEqual(b.outputName, "My_Photo_DRCT_x4_2", "another queued job holds the first name")
         // a file on disk takes the name too
         try Data().write(to: root.appendingPathComponent("My_Photo_DRCT_x4_3.png"))

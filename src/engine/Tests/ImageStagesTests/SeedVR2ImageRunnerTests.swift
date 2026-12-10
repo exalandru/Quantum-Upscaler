@@ -86,7 +86,7 @@ final class SeedVR2ImageRunnerGPUTests: MLXTestCase {
         try XCTSkipUnless(missing.isEmpty, "SeedVR2 3B q8 not installed in the dev store \(DevStore.root.path) — missing " + missing.joined(separator: ", "))
     }
 
-    /// 256x192 smooth synthetic PNG (same generator as the QIUImaging lossy-round-trip tests).
+    /// 256x192 smooth synthetic PNG (same generator as the Imaging lossy-round-trip tests).
     private func writeSmoothInput(to url: URL) throws -> Data {
         let (w, h) = (256, 192)
         var rgb48 = Data(count: w * h * 6)
@@ -121,7 +121,7 @@ final class SeedVR2ImageRunnerGPUTests: MLXTestCase {
 
     private func makeTempDir(_ name: String) throws -> URL {
         let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("QIURunner-\(name)-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("QURunner-\(name)-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
         return dir

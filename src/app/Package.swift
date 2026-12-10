@@ -1,7 +1,7 @@
 // swift-tools-version: 6.0
 import PackageDescription
 
-// SwiftPM executable + library, same layout as QFM's menubar package: QUCore holds everything testable without a
+// SwiftPM executable + library, same layout as the menubar app package of the suite: QUCore holds everything testable without a
 // window (models, pipeline maths, queue, job store, engine runner); QU is SwiftUI views only; QUCLI is a headless
 // driver of the same queue (used for end-to-end verification and overnight scripting).
 // Swift 6 language mode (the tools-version default): the queue is a main-actor object plus a couple of helper threads whose

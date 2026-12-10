@@ -4,7 +4,7 @@ import ImageIO
 import QUCore
 import QuantumModels
 
-/// What the window is showing: the Video tabs window (v8) or the Image window (QIU's layout). Each mode keeps its own files and selection.
+/// What the window is showing: the Video tabs window (v8) or the Image window. Each mode keeps its own files and selection.
 enum AppMode: String, CaseIterable { case video = "Video", image = "Image" }
 
 struct OpenImage: Identifiable, Equatable {

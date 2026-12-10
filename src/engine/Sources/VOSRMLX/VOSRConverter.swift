@@ -88,7 +88,7 @@ public enum VOSRConverterError: Error, CustomStringConvertible {
     }
 }
 
-/// Official files -> the QIU on-disk model folder `<out>/{dit,vae,dino}.safetensors, args.json, vae-config.json,
+/// Official files -> the on-disk model folder `<out>/{dit,vae,dino}.safetensors, args.json, vae-config.json,
 /// qiu-model.json`, every tensor fp16, keys unchanged. Written into `<out>.part`, then renamed.
 public enum VOSRConverter {
     public static let vaeConfigName = "vae-config.json"

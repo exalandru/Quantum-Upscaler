@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 import QUCore
 
-/// Image mode, centre (QIU's Viewer moved into Upscaler): viewer bar, stage (Split / Side by side / A-B, zoom overlay, navigator, region) and the image strip.
+/// Image mode, centre (the image viewer, now part of Upscaler): viewer bar, stage (Split / Side by side / A-B, zoom overlay, navigator, region) and the image strip.
 struct ImageViewerView: View {
     @Bindable var app: AppModel
     var body: some View {

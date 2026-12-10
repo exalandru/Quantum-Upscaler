@@ -68,6 +68,8 @@ public final class QueueController {
     @ObservationIgnored public var freeMemoryGB: () -> Double = SystemInfo.availableMemoryGB
     @ObservationIgnored var runningEngine: EngineProcess?
     @ObservationIgnored var cancelRequested = false
+    /// Set by `stopForQuit`: the app is exiting, so a step that ends because of it leaves its job as it was on disk (`running`, which loads back as `ready`).
+    @ObservationIgnored var quitRequested = false
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var activity: NSObjectProtocol?
     @ObservationIgnored public var physicalMemoryGB: Double = MemoryModel.physicalMemoryGB
@@ -291,6 +293,13 @@ public final class QueueController {
         runningEngine?.cancel()
     }
 
+    /// The app is quitting: signal the running engine like `cancelCurrent` does, but do not record the job as cancelled or failed and post
+    /// no notification, so the job comes back on relaunch exactly as after a crash (`ready`, resuming at its first unfinished step).
+    public func stopForQuit() {
+        quitRequested = true
+        cancelCurrent()
+    }
+
     public func waitUntilIdle() async { await loop?.value }
 
     /// Headless drivers (qu-cli) run only the jobs they created: the other ready jobs on disk are the user's and must not be started.
@@ -301,7 +310,7 @@ public final class QueueController {
     }
 
     private func runLoop() async {
-        while let next = nextJob() {
+        while !quitRequested, let next = nextJob() {
             await execute(next.id)
             if pauseAfterCurrent { break }
         }
@@ -407,6 +416,7 @@ public final class QueueController {
             }
             try finish(id)
         } catch {
+            if quitRequested { progress = nil; return }
             let cancelled = cancelRequested
             let msg = cancelled ? "Cancelled" : error.localizedDescription
             let failedStep = progress?.stepID

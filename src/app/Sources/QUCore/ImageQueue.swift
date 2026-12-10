@@ -111,6 +111,7 @@ extension QueueController {
                 notifier?.notify(title: "Upscaler: \(done.name) done", body: "\(done.imageTags?.line ?? "") · \(url.lastPathComponent)")
             }
         } catch {
+            if quitRequested { await lease?.release(); progress = nil; return }
             let cancelled = cancelRequested
             let msg = cancelled ? "Cancelled" : error.localizedDescription
             // The engine removes its own partial file on error; after a SIGTERM it may not have.
