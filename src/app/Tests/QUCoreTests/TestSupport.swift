@@ -87,7 +87,7 @@ struct TestStoreEnv {
                     modelId: id, displayName: name, variant: variant, release: 2, origin: .published,
                     engine: Engine(family: "fake", formatVersion: 1, predicateVersion: 1),
                     quantization: variant == .native ? nil : Quantization(recipe: "r", bits: Int(variant.rawValue.dropFirst()) ?? 8, groupSize: 64, componentPrecision: [:]),
-                    provenance: Provenance(sourceRepo: "org/upstream", sourceRevision: revision, createdAt: "2026-12-01T00:00:00Z"),
+                    provenance: Provenance(sources: [ProvenanceSource(repo: "org/upstream", revision: revision)], createdAt: "2026-12-01T00:00:00Z"),
                     license: License(id: "apache-2.0", name: "Apache License 2.0", acceptance: .none, contentFilter: .none),
                     source: SourcePin(repo: repo, revision: revision), requires: Requires(storeClient: 1),
                     components: comps, files: [:], totalBytes: total)
