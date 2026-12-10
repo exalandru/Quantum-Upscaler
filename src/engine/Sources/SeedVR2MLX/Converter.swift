@@ -5,7 +5,7 @@ import MLX
 /// Conversion of an official SeedVR2 DiT checkpoint (re-saved as bf16 safetensors by tools/pth_to_safetensors.py) into the
 /// MLX file the engine loads: every block Linear weight (attn.proj_qkv, attn.proj_out, mlp.*) MLX-affine quantised to `bits` (8, 6 or 4) with
 /// group size 64 (packed U32 weight + BF16 scales + BF16 biases), every other tensor bf16 (the DiT runs in bf16: fp16
-/// overflows to NaN in this network). Run by `qu-engine convert` from tools/publish-seedvr2-weights.sh, which builds the
+/// overflows to NaN in this network). Run by `qu-engine convert` in the weight publishing step, which builds the
 /// Hugging Face repositories the app installs from.
 ///
 /// Output folder layout (written to `<out>.partial/`, renamed to `<out>` only when complete):

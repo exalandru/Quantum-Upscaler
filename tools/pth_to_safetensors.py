@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Re-save an official SeedVR2 PyTorch checkpoint (.pth, fp32 state dict) as safetensors in one dtype.
 
-Used by tools/publish-seedvr2-weights.sh only (publishing step, never by the app). The checkpoint is memory-mapped and
+Used by the weight publishing step only (never by the app). The checkpoint is memory-mapped and
 loaded with weights_only=True (no pickle code runs). Every tensor is cast once from the official fp32 values:
   bf16  the DiT, fed to `qu-engine convert` (which casts to bf16 before quantising: the result is the same as from fp32)
   fp16  the VAE (the engine runs it in fp16)

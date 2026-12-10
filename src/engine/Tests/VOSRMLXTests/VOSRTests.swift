@@ -24,7 +24,7 @@ enum VOSRPaths {
     }
     static func golden(_ name: String) throws -> [String: MLXArray] {
         let u = goldens.appendingPathComponent("vosr_\(name).safetensors")
-        try XCTSkipUnless(FileManager.default.fileExists(atPath: u.path), "VOSR golden absent: \(u.path) (run tools/goldens/vosr_goldens.py)")
+        try XCTSkipUnless(FileManager.default.fileExists(atPath: u.path), "VOSR golden absent: \(u.path) (goldens are frozen; no generator script is kept)")
         return try loadArrays(url: u)
     }
     static func args() throws -> [String: Any] {

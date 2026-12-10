@@ -18,7 +18,7 @@ enum DRCTPaths {
     }
     static func golden(_ name: String) throws -> [String: MLXArray] {
         let u = goldens.appendingPathComponent("drct_\(name).safetensors")
-        try XCTSkipUnless(FileManager.default.fileExists(atPath: u.path), "DRCT golden absent: \(u.path) (run tools/goldens/drct_goldens.py)")
+        try XCTSkipUnless(FileManager.default.fileExists(atPath: u.path), "DRCT golden absent: \(u.path) (goldens are frozen; no generator script is kept)")
         return try loadArrays(url: u)
     }
     /// Safetensors header keys read straight from the file (independent of MLX's loader).

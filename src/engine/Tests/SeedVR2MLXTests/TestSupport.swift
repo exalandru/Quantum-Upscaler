@@ -69,7 +69,7 @@ enum Paths {
     static let goldens = ProcessInfo.processInfo.environment["QU_GOLDENS"] ?? "$QUANTUM_DEV_DATA/QU/goldens"
     static func golden(_ case_: String, _ file: String) throws -> URL {
         let u = URL(fileURLWithPath: "\(goldens)/\(case_)/\(file)")
-        try XCTSkipUnless(FileManager.default.fileExists(atPath: u.path), "golden missing: \(u.path) (run tools/goldens/capture_all.sh)")
+        try XCTSkipUnless(FileManager.default.fileExists(atPath: u.path), "golden missing: \(u.path) (goldens are frozen; no generator script is kept)")
         return u
     }
 }

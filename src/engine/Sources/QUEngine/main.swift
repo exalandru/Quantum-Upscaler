@@ -156,7 +156,7 @@ if args.first == "convert", args.count > 1, ["drct", "vosr"].contains(args[1]) {
 }
 
 if args.first == "convert" {
-    // Model conversion (tools/publish-seedvr2-weights.sh, which builds the weight repositories the app installs from):
+    // Model conversion (the weight publishing step, which builds the weight repositories the app installs from):
     // bf16 / fp16 DiT safetensors -> MLX affine q8 / q6 + qu-model.json.
     func flag(_ n: String) -> String? { args.firstIndex(of: n).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } }
     guard let model = flag("--model"), let bits = flag("--bits").flatMap(Int.init), let dit = flag("--dit"), let out = flag("--out") else {
