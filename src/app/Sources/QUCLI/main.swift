@@ -8,7 +8,7 @@ import QUCore
 //   qu-cli models                                                (installed models, the recommended precision for this Mac, folders)
 //   qu-cli image <3b|7b|7b_sharp|vosr|drct|hone|preset name> <input image> [--scale N] [--format png|tiff16|jpeg|heic|jp2] [--quality 0.5..1] [--seed N]
 //        [--precision q8|q6|q4] [--no-colour-fix] [--tile N] [--out-folder DIR] [--file-name TEMPLATE] [--hone-mode auto|relative|manual] [--noise X] [--details X]
-//        [--sharpen X] [--grain X] [--grain-size X] [--recover X] [--save-preset NAME] [--preview X,Y,W,H [--runs N]]
+//        [--sharpen X] [--grain X] [--grain-size X] [--recover X] [--save-preset NAME] [--preview X,Y,W,H [--runs N]] [--quit-after SEC]
 //                                                                 (one image job through the real queue; --preview renders a region on the warm image server instead)
 // Presets: <fast|balanced|detail>@<720|1080|2160|3456|4320> (e.g. fast@1080), a full preset name ("1080p FHD · Balanced"), or hone (= fast@2160)
 @MainActor
@@ -218,7 +218,14 @@ func runImage(_ args: [String]) async -> Int32 {
         q.onlyJobIDs = [job.id]         // never start the user's other ready jobs found in the jobs folder
         q.start()
         var last = ""
+        let started = Date()
         while q.running {
+            // Verification hook: after N seconds do what the app's `applicationWillTerminate` does to the queue, then exit at once like the app.
+            if let after = opt("--quit-after", rest).flatMap(Double.init), Date().timeIntervalSince(started) >= after {
+                print("quit requested"); fflush(stdout)
+                q.stopForQuit()
+                exit(0)
+            }
             if let p = q.progress {
                 let line = "image stage \(p.stepNumber)/\(p.stepCount) \(p.phase) tile \(p.done)/\(p.total)"
                 if line != last { print(line); fflush(stdout); last = line }

@@ -6,11 +6,12 @@ import XCTest
 
 enum VOSRPaths {
     static var goldens: URL {
-        URL(fileURLWithPath: ProcessInfo.processInfo.environment["QIU_GOLDENS"] ?? "$QUANTUM_DEV_DATA/QIU/goldens")
+        URL(fileURLWithPath: ProcessInfo.processInfo.environment["QU_GOLDENS"] ?? "$QUANTUM_DEV_DATA/QU/goldens")
             .appendingPathComponent("vosr")
     }
     static var weights: URL {
-        URL(fileURLWithPath: ProcessInfo.processInfo.environment["QIU_VOSR_WEIGHTS"] ?? "$QUANTUM_DEV_DATA/QIU/weights/vosr")
+        URL(fileURLWithPath: ProcessInfo.processInfo.environment["QU_WEIGHTS"] ?? "$QUANTUM_DEV_DATA/QU/weights")
+            .appendingPathComponent("vosr")
     }
     static var vaeSafetensors: URL { weights.appendingPathComponent("Qwen-Image-vae-2d/diffusion_pytorch_model.safetensors") }
     static var vaeConfig: URL { weights.appendingPathComponent("Qwen-Image-vae-2d/config.json") }
@@ -19,7 +20,7 @@ enum VOSRPaths {
 
     static func require(_ urls: URL...) throws {
         for u in urls {
-            try XCTSkipUnless(FileManager.default.fileExists(atPath: u.path), "VOSR input absent: \(u.path)")
+            try XCTSkipUnless(FileManager.default.fileExists(atPath: u.path), "VOSR input absent: \(u.path) (upstream weights: set QU_WEIGHTS; goldens: QU_GOLDENS)")
         }
     }
     static func golden(_ name: String) throws -> [String: MLXArray] {

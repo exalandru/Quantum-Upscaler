@@ -6,10 +6,11 @@ import XCTest
 
 enum B3bPaths {
     static var ditSafetensors: URL { VOSRPaths.weights.appendingPathComponent("VOSR2/checkpoints/ema_model.safetensors") }
-    static var models: URL {
-        URL(fileURLWithPath: ProcessInfo.processInfo.environment["QIU_MODELS"] ?? "$QUANTUM_DEV_DATA/QIU/models")
+    /// The installed `vosr-2.0` (native) files of the dev store by logical path (empty when not installed).
+    static var stored: [String: URL] { DevStore.files(modelId: "vosr-2.0", variant: "native") }
+    static func storedFile(_ logical: String) throws -> URL {
+        try XCTUnwrap(stored[logical], "vosr-2.0 (native) not installed in the dev store \(DevStore.root.path): \(logical)")
     }
-    static var converted: URL { models.appendingPathComponent("vosr-2.0") }
 }
 
 /// fp32 stack built from the official files (parity tests); released between test classes (RAM ceiling 12 GB).
@@ -295,12 +296,13 @@ final class VOSRB3bPipelineParityTests: MLXTestCase {
 /// Production path: the converted fp16 folder, fp16 compute, golden noise.
 final class VOSRB3bZFP16ProductionTests: MLXTestCase {
     func testConvertedFolderLoadsAndRuns() throws {
-        try VOSRPaths.require(B3bPaths.converted.appendingPathComponent("qiu-model.json"))
-        let p = try VOSRPipeline(dit: B3bPaths.converted.appendingPathComponent("dit.safetensors"),
-                                ditArgs: B3bPaths.converted.appendingPathComponent("args.json"),
-                                vae: B3bPaths.converted.appendingPathComponent("vae.safetensors"),
-                                vaeConfig: B3bPaths.converted.appendingPathComponent("vae-config.json"),
-                                dino: B3bPaths.converted.appendingPathComponent("dino.safetensors"), dtype: .float16)
+        try XCTSkipUnless(B3bPaths.stored["meta/qiu-model.json"] != nil,
+                          "vosr-2.0 (native) not installed in the dev store \(DevStore.root.path)")
+        let p = try VOSRPipeline(dit: B3bPaths.storedFile("dit/dit.safetensors"),
+                                ditArgs: B3bPaths.storedFile("dit/args.json"),
+                                vae: B3bPaths.storedFile("vae/vae.safetensors"),
+                                vaeConfig: B3bPaths.storedFile("vae/vae-config.json"),
+                                dino: B3bPaths.storedFile("dino/dino.safetensors"), dtype: .float16)
         XCTAssertEqual(p.dit.consumedKeys.count, 849)
         let g = try VOSRPaths.golden("48x48_x4")
         let out = try p.upscale(lq: rawLQ(g), scale: 4, seed: 0, noise: nhwc(g["noise_z"]!), colourFix: true)
@@ -313,10 +315,12 @@ final class VOSRB3bZFP16ProductionTests: MLXTestCase {
         let ot = try p.upscale(lq: rawLQ(gt), scale: 2, seed: 0, noise: nhwc(gt["noise_z"]!), colourFix: true, tiling: VOSRTiling(latentTile: 32))
         let et = relL2(ot, gt["final_f32"]!.expandedDimensions(axis: 0))
         print("[fp16 pipeline tiled_192x160_x2] FINAL relL2 \(et) maxAbs \(maxAbs(ot, gt["final_f32"]!.expandedDimensions(axis: 0)))")
-        // the converted manifest hashes verify
-        let j = try JSONSerialization.jsonObject(with: Data(contentsOf: B3bPaths.converted.appendingPathComponent("qiu-model.json"))) as! [String: Any]
+        // the converted manifest hashes verify (its file names are the last components of the store's logical paths)
+        let j = try JSONSerialization.jsonObject(with: Data(contentsOf: B3bPaths.storedFile("meta/qiu-model.json"))) as! [String: Any]
         for f in j["files"] as! [[String: Any]] {
-            let (s, n) = try VOSRConverter.sha256(of: B3bPaths.converted.appendingPathComponent(f["path"] as! String))
+            let name = f["path"] as! String
+            let logical = try XCTUnwrap(B3bPaths.stored.keys.first { ($0 as NSString).lastPathComponent == name }, name)
+            let (s, n) = try VOSRConverter.sha256(of: B3bPaths.storedFile(logical))
             XCTAssertEqual(f["sha256"] as? String, s); XCTAssertEqual(f["bytes"] as? Int, n)
         }
     }

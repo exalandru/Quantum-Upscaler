@@ -5,7 +5,7 @@ import SeedVR2MLX
 import MLXTestSupport
 import XCTest
 
-/// DRCT-L runner on the converted fp16 folder (`$QUANTUM_DEV_DATA/QIU/models/drct-l`, made by `qu-engine convert drct`).
+/// DRCT-L runner on the store's `drct-l-4x-nomos2` (native, the converter output).
 final class DRCTRunnerGPUTests: MLXTestCase {
     static let runner = DRCTImageRunner()
     var dir: URL!
@@ -15,7 +15,7 @@ final class DRCTRunnerGPUTests: MLXTestCase {
 
     override func setUpWithError() throws {
         try XCTSkipUnless(ModelTestSupport.drctPresent,
-                          "converted DRCT folder absent: \(ModelTestSupport.drctFolder.path) (qu-engine convert drct …)")
+                          "drct-l-4x-nomos2 \(ModelTestSupport.notInstalled)")
         dir = try ModelTestSupport.makeTempDir("drct", self)
         input = dir.appendingPathComponent("in.png")
         try ModelTestSupport.writeCompassCrop(to: input, w: 96, h: 72)
@@ -145,7 +145,7 @@ final class TileCounter: @unchecked Sendable {
 final class ConverterTests: MLXTestCase {
     /// Two DRCT conversions of the official file are byte-identical; `qiu-model.json` sizes match the files.
     func testDRCTConversionDeterministicAndManifestSizes() throws {
-        try XCTSkipUnless(FileManager.default.fileExists(atPath: ModelTestSupport.drctSource.path), "official DRCT weights absent")
+        try XCTSkipUnless(FileManager.default.fileExists(atPath: ModelTestSupport.drctSource.path), "upstream DRCT weights absent: \(ModelTestSupport.drctSource.path) (set QU_WEIGHTS)")
         let dir = try ModelTestSupport.makeTempDir("convert", self)
         let outs = [dir.appendingPathComponent("a"), dir.appendingPathComponent("b")]
         for o in outs {
@@ -182,7 +182,7 @@ final class ConverterTests: MLXTestCase {
     }
 }
 
-/// VOSR runner on the converted fp16 folder.
+/// VOSR runner on the store's `vosr-2.0` (native, the converter output).
 final class VOSRRunnerGPUTests: MLXTestCase {
     static let runner = VOSRImageRunner()
     var dir: URL!
@@ -192,7 +192,7 @@ final class VOSRRunnerGPUTests: MLXTestCase {
 
     override func setUpWithError() throws {
         try XCTSkipUnless(ModelTestSupport.vosrPresent,
-                          "converted VOSR folder absent: \(ModelTestSupport.vosrFolder.path)")
+                          "vosr-2.0 \(ModelTestSupport.notInstalled)")
         dir = try ModelTestSupport.makeTempDir("vosr", self)
         input = dir.appendingPathComponent("in.png")
         try ModelTestSupport.writeCompassCrop(to: input, w: 96, h: 64)

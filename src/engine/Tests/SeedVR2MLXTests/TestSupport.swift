@@ -55,7 +55,7 @@ enum Paths {
     /// nil when no SeedVR2 model is installed in the dev store.
     static var vae: URL? {
         if let v = ProcessInfo.processInfo.environment["QU_VAE"] { return URL(fileURLWithPath: v) }
-        for (modelId, _) in seedModels {
+        for (_, modelId) in seedModels {
             for q in seedVariants { if let v = installedVAE(modelId: modelId, variant: q) { return v } }
         }
         return nil

@@ -76,7 +76,7 @@ final class PeakPerRequestTests: MLXTestCase {
     /// Real DRCT through one server: 256×256 ×4, then 32×32 ×4 — the second peak is lower.
     func testDRCTSecondSmallerRequestReportsSmallerPeak() throws {
         try XCTSkipUnless(ModelTestSupport.drctPresent,
-                          "converted DRCT folder absent")
+                          "drct-l-4x-nomos2 \(ModelTestSupport.notInstalled)")
         let dir = try ModelTestSupport.makeTempDir("peak", self)
         let big = dir.appendingPathComponent("big.png"), small = dir.appendingPathComponent("small.png")
         try ModelTestSupport.writeCompassCrop(to: big, w: 256, h: 256)
@@ -87,7 +87,7 @@ final class PeakPerRequestTests: MLXTestCase {
                           requests: [("a", ["input": big.path, "output": dir.appendingPathComponent("a.png").path]),
                                      ("b", ["input": small.path, "output": dir.appendingPathComponent("b.png").path])],
                           base: { _ in ["model": "drct", "format": "png", "scale": 4,
-                                        "weights": ["model": ModelTestSupport.drctFolder.appendingPathComponent("model.safetensors").path]] })
+                                        "weights": ["model": ModelTestSupport.drctModel.path]] })
         let a = try XCTUnwrap(p["a"]), b = try XCTUnwrap(p["b"])
         print("peakGB per request (DRCT): 256x256x4 \(a), 32x32x4 \(b)")
         XCTAssertGreaterThan(a, 0)

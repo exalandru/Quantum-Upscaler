@@ -191,7 +191,11 @@ final class FinalParityTests: MLXTestCase {
             func code(_ k: String) -> Int { (v[k] as? String) == "bt709" ? 1 : 2 }
             XCTAssertEqual([qt.video?.colr?.primaries, qt.video?.colr?.transfer, qt.video?.colr?.matrix], [code("color_primaries"), code("color_transfer"), code("color_space")], name)
             let tags = Goldens.streamSummary(e)!["format"] as! [String: Any]
-            XCTAssertEqual(qt.comments.first, (tags["tags"] as! [String: String])["comment"], "\(name) comment")
+            // a colour-log comment names the retired tool in the golden: only the colour description after "colour: " is frozen
+            func colourDescription(_ c: String?) -> String? { c?.components(separatedBy: " colour: ").dropFirst().first }
+            let goldComment = (tags["tags"] as! [String: String])["comment"]
+            XCTAssertEqual(colourDescription(goldComment) == nil ? qt.comments.first : colourDescription(qt.comments.first),
+                           colourDescription(goldComment) ?? goldComment, "\(name) comment")
             if let a = streams.first(where: { $0["codec_type"] as? String == "audio" }) {
                 XCTAssertEqual(qt.audio?.samples, Int(a["nb_frames"] as! String), "\(name) audio samples")
                 XCTAssertEqual(qt.audio?.channels, a["channels"] as? Int); XCTAssertEqual(qt.audio?.bits, 24)

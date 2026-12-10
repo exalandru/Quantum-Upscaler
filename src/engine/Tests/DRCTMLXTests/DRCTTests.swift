@@ -6,15 +6,16 @@ import XCTest
 
 enum DRCTPaths {
     static var goldens: URL {
-        URL(fileURLWithPath: ProcessInfo.processInfo.environment["QIU_GOLDENS"] ?? "$QUANTUM_DEV_DATA/QIU/goldens")
+        URL(fileURLWithPath: ProcessInfo.processInfo.environment["QU_GOLDENS"] ?? "$QUANTUM_DEV_DATA/QU/goldens")
             .appendingPathComponent("drct")
     }
+    /// The upstream checkpoint (1000 original keys), not the store's converted file: `$QU_WEIGHTS/drct/...`.
     static var weights: URL {
-        URL(fileURLWithPath: ProcessInfo.processInfo.environment["QIU_DRCT_WEIGHTS"]
-            ?? "$QUANTUM_DEV_DATA/QIU/weights/drct/4xNomos2_hq_drct-l.safetensors")
+        URL(fileURLWithPath: ProcessInfo.processInfo.environment["QU_WEIGHTS"] ?? "$QUANTUM_DEV_DATA/QU/weights")
+            .appendingPathComponent("drct/4xNomos2_hq_drct-l.safetensors")
     }
     static func requireWeights() throws {
-        try XCTSkipUnless(FileManager.default.fileExists(atPath: weights.path), "DRCT weights absent: \(weights.path)")
+        try XCTSkipUnless(FileManager.default.fileExists(atPath: weights.path), "DRCT upstream weights absent: \(weights.path) (set QU_WEIGHTS)")
     }
     static func golden(_ name: String) throws -> [String: MLXArray] {
         let u = goldens.appendingPathComponent("drct_\(name).safetensors")

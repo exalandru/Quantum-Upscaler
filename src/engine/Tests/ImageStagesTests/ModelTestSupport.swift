@@ -2,27 +2,35 @@ import CoreGraphics
 import Foundation
 import ImageStages
 import Imaging
+import MLXTestSupport
 import XCTest
 
 /// Shared helpers of the DRCT / VOSR / router tests.
 enum ModelTestSupport {
     static let compass = Bundle.module.url(forResource: "brass-compass-src", withExtension: "jpg", subdirectory: "Fixtures")!
-    /// Dev folders holding the converter output (`qu-engine convert drct|vosr`); the tests map each file to its explicit weight field
-    /// (the engine itself never receives a folder).
-    static let drctFolder = URL(fileURLWithPath: ProcessInfo.processInfo.environment["QIU_DRCT_MODEL"]
-        ?? "$QUANTUM_DEV_DATA/QIU/models/drct-l")
-    static let vosrFolder = URL(fileURLWithPath: ProcessInfo.processInfo.environment["QIU_VOSR_MODEL"]
-        ?? "$QUANTUM_DEV_DATA/QIU/models/vosr-2.0")
-    static var drctWeights: ModelRequest.Weights { .init(model: drctFolder.appendingPathComponent("model.safetensors").path) }
+    /// The installed models of the dev store (`$QP_STORE_ROOT`, see `DevStore`), resolved by the same logical paths the app uses
+    /// (`ModelCatalogue`); the tests map each file to its explicit weight field (the engine itself never receives a folder).
+    static var drctFiles: [String: URL] { DevStore.files(modelId: "drct-l-4x-nomos2", variant: "native") }
+    static var vosrFiles: [String: URL] { DevStore.files(modelId: "vosr-2.0", variant: "native") }
+    static let drctModelPath = "model/model.safetensors"
+    static var drctModel: URL { drctFiles[drctModelPath] ?? URL(fileURLWithPath: "/nonexistent/drct-l-4x-nomos2") }
+    static var drctWeights: ModelRequest.Weights { .init(model: drctModel.path) }
     static var vosrWeights: ModelRequest.Weights {
-        func p(_ n: String) -> String { vosrFolder.appendingPathComponent(n).path }
-        return .init(dit: p("dit.safetensors"), vae: p("vae.safetensors"), ditArgs: p("args.json"),
-                     vaeConfig: p("vae-config.json"), dino: p("dino.safetensors"))
+        let f = vosrFiles
+        func p(_ n: String) -> String { f[n]?.path ?? "/nonexistent/vosr-2.0/\(n)" }
+        return .init(dit: p("dit/dit.safetensors"), vae: p("vae/vae.safetensors"), ditArgs: p("dit/args.json"),
+                     vaeConfig: p("vae/vae-config.json"), dino: p("dino/dino.safetensors"))
     }
-    static var drctPresent: Bool { FileManager.default.fileExists(atPath: drctFolder.appendingPathComponent("model.safetensors").path) }
-    static var vosrPresent: Bool { FileManager.default.fileExists(atPath: vosrFolder.appendingPathComponent("dit.safetensors").path) }
-    static let drctSource = URL(fileURLWithPath: ProcessInfo.processInfo.environment["QIU_DRCT_WEIGHTS"]
-        ?? "$QUANTUM_DEV_DATA/QIU/weights/drct/4xNomos2_hq_drct-l.safetensors")
+    static var drctPresent: Bool { drctFiles[drctModelPath] != nil }
+    static var vosrPresent: Bool {
+        let f = vosrFiles
+        return ["dit/dit.safetensors", "dit/args.json", "vae/vae.safetensors", "vae/vae-config.json", "dino/dino.safetensors"]
+            .allSatisfy { f[$0] != nil }
+    }
+    static let notInstalled = "not installed in the dev store \(DevStore.root.path) (set QP_STORE_ROOT)"
+    /// The upstream DRCT checkpoint the converter reads (`$QU_WEIGHTS/drct/...`, default $QUANTUM_DEV_DATA/QU/weights).
+    static let drctSource = URL(fileURLWithPath: ProcessInfo.processInfo.environment["QU_WEIGHTS"] ?? "$QUANTUM_DEV_DATA/QU/weights")
+        .appendingPathComponent("drct/4xNomos2_hq_drct-l.safetensors")
 
     static func makeTempDir(_ name: String, _ test: XCTestCase) throws -> URL {
         let dir = FileManager.default.temporaryDirectory
