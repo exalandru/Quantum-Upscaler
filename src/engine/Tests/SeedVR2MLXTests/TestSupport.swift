@@ -24,7 +24,7 @@ enum Paths {
     static let vaePath = "vae/vae.safetensors"
 
     /// An installed SeedVR2 DiT (modelId, variant), or nil when the model is not installed in the dev store
-    /// (`$QP_STORE_ROOT`, else $QUANTUM_DEV_DATA/QuantumStore — see `DevStore`).
+    /// (`$QP_STORE_ROOT`, else ~/Library/Application Support/com.exalandru.common — see `DevStore`).
     static func installedDiT(modelId: String, variant: String) -> URL? {
         DevStore.file(modelId: modelId, variant: variant, logicalPath: ditPath)
     }

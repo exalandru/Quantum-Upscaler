@@ -2,7 +2,10 @@ import Foundation
 
 /// Read-only access to the development model store (QuantumKit's store layout; normative spec:
 /// QuantumPortal/docs/specs/model-store-format.md). The root is `$QP_STORE_ROOT`, else
-/// `$QUANTUM_DEV_DATA/QuantumStore` — the same default the Upscaler app uses (ModelSource.standard).
+/// `~/Library/Application Support/com.exalandru.common` — the rule of `StoreLocation.resolve()` in QuantumKit, which the
+/// Upscaler app uses (ModelSource.standard); this package has no QuantumKit dependency, so the rule is mirrored here.
+/// The blobs live under `blobRoot`: the folder recorded in the root's `store.json` (`blobRootBookmark`, set by the
+/// Portal's Move Store), else the root itself.
 ///
 /// A model is *installed* when `installs.json` lists it (`installed[]`: modelId, variant, release) and its
 /// manifest `manifests/<modelId>/<variant>/<release>.json` is on disk. The manifest names every file by its
@@ -13,7 +16,18 @@ public enum DevStore {
         if let r = ProcessInfo.processInfo.environment["QP_STORE_ROOT"], !r.isEmpty {
             return URL(fileURLWithPath: r, isDirectory: true)
         }
-        return URL(fileURLWithPath: "$QUANTUM_DEV_DATA/QuantumStore", isDirectory: true)
+        return FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/com.exalandru.common", isDirectory: true)
+    }
+
+    /// Where `blobs/sha256` is: the folder `store.json` records as `blobRootBookmark` (a plain bookmark), else `root`.
+    static var blobRoot: URL {
+        guard let data = try? Data(contentsOf: root.appendingPathComponent("store.json")),
+              let info = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let b64 = info["blobRootBookmark"] as? String, let bookmark = Data(base64Encoded: b64) else { return root }
+        var stale = false
+        return (try? URL(resolvingBookmarkData: bookmark, options: [.withoutUI, .withoutMounting], relativeTo: nil,
+                         bookmarkDataIsStale: &stale)) ?? root
     }
 
     // MARK: installs
@@ -50,7 +64,7 @@ public enum DevStore {
         var out: [String: URL] = [:]
         func add(_ path: Any?, _ sha: Any?) {
             guard let p = path as? String, let s = sha as? String, !s.isEmpty else { return }
-            let blob = root.appendingPathComponent("blobs/sha256")
+            let blob = blobRoot.appendingPathComponent("blobs/sha256")
                 .appendingPathComponent(String(s.prefix(2)))
                 .appendingPathComponent(s)
             if FileManager.default.fileExists(atPath: blob.path) { out[p] = blob }

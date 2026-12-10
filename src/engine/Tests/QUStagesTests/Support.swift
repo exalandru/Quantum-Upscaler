@@ -29,7 +29,7 @@ enum Goldens {
 
 /// Hone weights for the tests: the two files the store publishes (`realesr-general-x4v3` and `realesr-general-wdn-x4v3`, variant
 /// native, logical path `model/model.safetensors`), named by `$QU_HONE_WEIGHTS` and `$QU_HONE_WEIGHTS_WDN` when set; otherwise
-/// resolved from the dev store (`DevStore`: `$QP_STORE_ROOT`, else $QUANTUM_DEV_DATA/QuantumStore). Skips when neither has them.
+/// resolved from the dev store (`DevStore`: `$QP_STORE_ROOT`, else ~/Library/Application Support/com.exalandru.common). Skips when neither has them.
 enum HoneWeights {
     /// sha256 of the published blobs (catalogue release 2).
     static let pinned = ["general": "d1ce1d2f490d4c37c061a06336e47cfd487696618a5420506e45f1daa9f0198d",
