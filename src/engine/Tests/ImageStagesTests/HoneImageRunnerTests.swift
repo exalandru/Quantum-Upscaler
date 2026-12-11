@@ -113,7 +113,7 @@ final class HoneImageRunnerTests: MLXTestCase {
     }
 
     func testUnknownModelMessageListsHone() {
-        expectCode("bad_request", json { $0["model"] = "esrgan" }, "hone)")
+        expectCode("bad_request", json { $0["model"] = "esrgan" }, "hone, anime)")
     }
 
     // MARK: - real weights (dev store)

@@ -40,3 +40,18 @@ Sizes: 3B q8 3.66 GB, q6 2.83 GB; 7B / 7B sharp q8 8.84 GB, q6 6.80 GB.
 Two fp16 safetensors files in the upstream key names (conv weights in MLX layout `[out, 3, 3, in]`): `realesr-general-x4v3`
 (job param `weights`) and its denoise twin `realesr-general-wdn-x4v3` (`weights_wdn`, read only below DNI weight 0.999).
 Real-ESRGAN general x4v3, BSD-3-Clause (Xintao Wang).
+
+## Anime upscalers (`tools/anime_convert.py`)
+
+One safetensors file per checkpoint, `model/model.safetensors` (job param `weights` / request `weights.model`), fp16, written by
+`tools/anime_convert.py <model> --src <checkpoint>` after it verifies the source's sha256. Header metadata records the source file, its
+sha256 and URL, the licence, the attribution line, the family and the state-dict key used (`params_ema` if present). Conv weights are in
+MLX layout `[out, kh, kw, in]` (ConvTranspose weights, torch `[in, out, kh, kw]`, too); the engine reads the shape of the net from the tensors.
+Next to it `CONVERT.json` holds the same facts and the sha256 / size of the output (the engine never reads it).
+
+| Family | Keys | Notes |
+|---|---|---|
+| `compact` | `body.<n>.weight/bias` (convs at even n), `body.<2k+1>.weight` PReLU slopes | `numConv`, `numFeat`, `scale` from the tensors; the same layout as Hone's files |
+| `rrdb` | `conv_first`, `body.<i>.rdb<j>.conv<k>`, `conv_body`, `conv_up1`, `conv_up2`, `conv_hr`, `conv_last` | BasicSR names; the old ESRGAN layout (`model.N...`, 4xHFA2k and other community files) is remapped by the converter; block count from the tensors |
+| `cugan` | `unet1.*`, `unet2.*`, `conv_final` (4x only), torch names | 60 tensors (2x, 3x), 62 (4x) |
+

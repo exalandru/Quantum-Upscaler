@@ -1,5 +1,6 @@
 import Foundation
 import Imaging
+import QUStages
 import SeedVR2MLX
 
 /// ONE stage's flat request: the shared fields (`input`, `output`, `format`, `quality`, `region`) plus the stage's own model fields.
@@ -16,6 +17,7 @@ public struct ModelRequest: Codable, Sendable, Equatable {
     ///  - vosr:    `dit`, `ditArgs`, `vae`, `vaeConfig`, `dino`      (`dit/dit.safetensors`, `dit/args.json`, `vae/vae.safetensors`,
     ///                                                                 `vae/vae-config.json`, `dino/dino.safetensors`)
     ///  - hone:    `model` (realesr-general-x4v3, `model/model.safetensors`) and `wdn` (realesr-general-wdn-x4v3, same logical path)
+    ///  - anime:   `model` (the checkpoint converted by tools/anime_convert.py, `model/model.safetensors`)
     public struct Weights: Codable, Sendable, Equatable {
         public var dit: String?
         public var vae: String?
@@ -41,6 +43,7 @@ public struct ModelRequest: Codable, Sendable, Equatable {
             case "seedvr2": return [("dit", dit), ("vae", vae), ("textPos", textPos)]
             case "drct": return [("model", self.model)]
             case "hone": return [("model", self.model), ("wdn", wdn)]
+            case "anime": return [("model", self.model)]
             default: return [("dit", dit), ("ditArgs", ditArgs), ("vae", vae), ("vaeConfig", vaeConfig), ("dino", dino)]
             }
         }
@@ -61,6 +64,19 @@ public struct ModelRequest: Codable, Sendable, Equatable {
                     grain: Double? = nil, grainSize: Double? = nil, recover: Double? = nil) {
             self.mode = mode; self.noise = noise; self.details = details; self.sharpen = sharpen
             self.grain = grain; self.grainSize = grainSize; self.recover = recover
+        }
+    }
+    /// The `anime` object of an `anime` request (the dedicated anime / illustration upscalers, `AnimeModel`): `family` (compact | rrdb |
+    /// cugan) and `netScale` (the checkpoint's own scale, 2, 3 or 4; the loaded weights are checked against it) are required; `act` names the
+    /// activation of a compact net whose weights carry no PReLU slopes (relu | leakyrelu); `tileMode` is Real-CUGAN's official tile_mode
+    /// (0 = whole picture; absent = automatic). The request's `scale` (1, 2, 3 or 4) is the OUTPUT factor: the net's passes, then a resize.
+    public struct Anime: Codable, Sendable, Equatable {
+        public var family: String
+        public var netScale: Int
+        public var act: String?
+        public var tileMode: Int?
+        public init(family: String, netScale: Int, act: String? = nil, tileMode: Int? = nil) {
+            self.family = family; self.netScale = netScale; self.act = act; self.tileMode = tileMode
         }
     }
     public struct Region: Codable, Sendable, Equatable {
@@ -87,10 +103,13 @@ public struct ModelRequest: Codable, Sendable, Equatable {
     public var weights: Weights
     /// Hone parameters (`hone` requests only; absent = auto mode, zeros).
     public var hone: Hone?
+    /// Anime parameters (`anime` requests only; required there).
+    public var anime: Anime?
 
     public init(model: String, variant: String?, input: String, output: String, format: String,
                 quality: Double?, scale: Int, seed: UInt64?, colourFix: Bool?,
-                region: Region?, tile: TileSpec?, weights: Weights, hone: Hone? = nil) {
+                region: Region?, tile: TileSpec?, weights: Weights, hone: Hone? = nil, anime: Anime? = nil) {
+        self.anime = anime
         self.model = model; self.variant = variant; self.input = input; self.output = output
         self.format = format; self.quality = quality; self.scale = scale; self.seed = seed
         self.colourFix = colourFix; self.region = region; self.tile = tile; self.weights = weights; self.hone = hone
@@ -160,14 +179,26 @@ public extension ModelRequest {
         case "drct": scaleSet = [2, 4]
         case "vosr": scaleSet = [1, 2, 4]
         case "hone": scaleSet = [1, 2, 4]
+        case "anime": scaleSet = [1, 2, 3, 4]
         default:
-            throw bad("unknown model '\(model)' (seedvr2, drct, vosr, hone)")
+            throw bad("unknown model '\(model)' (seedvr2, drct, vosr, hone, anime)")
         }
         guard scaleSet.contains(scale) else {
             throw bad("scale \(scale) is not supported by \(model) (\(scaleSet.map(String.init).joined(separator: ", ")))")
         }
-        if model != "drct" && model != "hone" && seed == nil { throw bad("seed is required for \(model)") }
+        if model != "drct" && model != "hone" && model != "anime" && seed == nil { throw bad("seed is required for \(model)") }
         if hone != nil && model != "hone" { throw bad("the hone object is only for model hone (got \(model))") }
+        if anime != nil && model != "anime" { throw bad("the anime object is only for model anime (got \(model))") }
+        if model == "anime" {
+            guard let a = anime else { throw bad("the anime object (family, netScale) is required for model anime") }
+            guard AnimeModel.families.contains(a.family) else { throw bad("anime.family '\(a.family)' is not \(AnimeModel.families.joined(separator: ", "))") }
+            guard [2, 3, 4].contains(a.netScale) else { throw bad("anime.netScale must be 2, 3 or 4 (got \(a.netScale))") }
+            if a.family == "rrdb" && a.netScale != 4 { throw bad("anime.netScale must be 4 for family rrdb (got \(a.netScale))") }
+            if a.family == "compact" && a.netScale == 3 { throw bad("anime.netScale 3 exists only for family cugan") }
+            if let act = a.act, !["relu", "leakyrelu"].contains(act) { throw bad("anime.act must be relu or leakyrelu (got \(act))") }
+            if let m = a.tileMode, !(0...32).contains(m) || a.family != "cugan" { throw bad("anime.tileMode is for family cugan and within 0...32 (got \(m))") }
+            guard tileSize == 0 else { throw bad("tile.size is not used by anime (each family tiles its network itself); send 0 or omit it") }
+        }
         if model == "hone" {
             if let h = hone { try validateHone(h) }
             guard tileSize == 0 else { throw bad("tile.size is not used by hone (hone tiles its network at a fixed 320 px); send 0 or omit it") }
@@ -228,6 +259,8 @@ public extension ModelRequest {
             return try DRCTImageRunner.tilePlan(outW: rect.w * 4, outH: rect.h * 4, tileSize: tileSize)
         case "hone":
             return HoneImageRunner.tilePlan(srcW: rect.w, srcH: rect.h)
+        case "anime":
+            return AnimeImageRunner.tilePlan(request: self, srcW: rect.w, srcH: rect.h)
         case "vosr":
             return try VOSRImageRunner.tilePlan(outW: rect.w * scale, outH: rect.h * scale, tileSize: tileSize)
         default:
@@ -260,6 +293,7 @@ public extension ModelRequest {
 public struct EngineRequest: Codable, Sendable, Equatable {
     public typealias Weights = ModelRequest.Weights
     public typealias Hone = ModelRequest.Hone
+    public typealias Anime = ModelRequest.Anime
     public typealias Region = ModelRequest.Region
     public typealias TileSpec = ModelRequest.TileSpec
 
@@ -272,14 +306,15 @@ public struct EngineRequest: Codable, Sendable, Equatable {
         public var colourFix: Bool?
         public var tile: TileSpec?
         public var hone: Hone?
+        public var anime: Anime?
         public var weights: Weights
         /// 0...1, default 1 (the stage's output only). Absent or 1 on stage 1.
         public var mix: Double?
 
         public init(model: String, variant: String? = nil, scale: Int, seed: UInt64? = nil, colourFix: Bool? = nil,
-                    tile: TileSpec? = nil, hone: Hone? = nil, weights: Weights, mix: Double? = nil) {
+                    tile: TileSpec? = nil, hone: Hone? = nil, anime: Anime? = nil, weights: Weights, mix: Double? = nil) {
             self.model = model; self.variant = variant; self.scale = scale; self.seed = seed; self.colourFix = colourFix
-            self.tile = tile; self.hone = hone; self.weights = weights; self.mix = mix
+            self.tile = tile; self.hone = hone; self.anime = anime; self.weights = weights; self.mix = mix
         }
         public var resolvedMix: Double { mix ?? 1 }
         /// The seed `done.seeds` reports: only seedvr2 and vosr use one.
@@ -310,7 +345,7 @@ public struct EngineRequest: Codable, Sendable, Equatable {
     private func flatRequest(for s: Stage, region: Region? = nil) -> ModelRequest {
         ModelRequest(model: s.model, variant: s.variant, input: input, output: output, format: format, quality: quality,
                      scale: s.scale, seed: s.seed, colourFix: s.colourFix, region: region, tile: s.tile,
-                     weights: s.weights, hone: s.hone)
+                     weights: s.weights, hone: s.hone, anime: s.anime)
     }
 
     /// The flat request the runner of stage `index` (0-based) takes. Only stage 1 carries the region.

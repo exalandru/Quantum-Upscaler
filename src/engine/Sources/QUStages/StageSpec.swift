@@ -2,7 +2,7 @@ import Foundation
 import SeedVR2MLX
 
 /// `stage_job.json` of the non-SeedVR2 stages (the app's stage job contract):
-/// `{"stage": "hone"|"final"|"stabilise", "input", "output", "params": {...}, "range": {"start", "count"}, "audio_from"}`.
+/// `{"stage": "hone"|"anime"|"final"|"stabilise", "input", "output", "params": {...}, "range": {"start", "count"}, "audio_from"}`.
 public struct StageSpec {
     public var stage: String
     public var input: String
@@ -48,10 +48,11 @@ public struct StageSpec {
 
 /// The engine's non-SeedVR2 stages (every stage of the former worker).
 public enum NativeStages {
-    /// Runs a hone / final / stabilise job; throws for unknown stages.
+    /// Runs a hone / anime / final / stabilise job; throws for unknown stages.
     public static func run(_ job: StageSpec, events: EventSink, cancel: CancelToken? = nil) throws {
         switch job.stage {
         case "hone": try HoneStage(events: events, cancel: cancel).run(job)
+        case "anime": try AnimeStage(events: events, cancel: cancel).run(job)
         case "final": try FinalStage(events: events, cancel: cancel).run(job)
         case "stabilise": try StabiliseStage(events: events, cancel: cancel).run(job)
         // Model families the app already names (StageKind) but this build has no engine for: an explicit error, never SeedVR2Engine.

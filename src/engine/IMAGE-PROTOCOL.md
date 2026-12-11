@@ -36,19 +36,20 @@ One request = one source picture through a chain of 1…4 stages (models). The r
 Each stage object (1 … 4 of them, else `bad_request`):
 ```json
 {
-  "model": "seedvr2" | "drct" | "vosr" | "hone",
+  "model": "seedvr2" | "drct" | "vosr" | "hone" | "anime",
   "variant": "3b" | "7b" | "7b_sharp",          // seedvr2 only
-  "scale": 1 | 2 | 3 | 4,                       // seedvr2 1-4, drct 2 or 4, vosr 1, 2 or 4, hone 1, 2 or 4 (others -> bad_request)
+  "scale": 1 | 2 | 3 | 4,                       // seedvr2 1-4, drct 2 or 4, vosr 1, 2 or 4, hone 1, 2 or 4, anime 1, 2, 3 or 4 (others -> bad_request)
   "seed": 214035,                               // seedvr2 and vosr (required, always concrete: the app draws it); drct and hone ignore it
   "colourFix": true,                            // seedvr2 LAB / vosr wavelet; drct and hone ignore it
   "tile": {"size": 0},                          // 0 = engine default for the model (hone: must be 0 or absent)
+  "anime": {"family":"compact","netScale":4,"act":"relu","tileMode":2},   // anime only, required (see below)
   "hone": {"mode":"auto","noise":0,"details":0,"sharpen":0,"grain":0,"grainSize":1,"recover":0.2},   // hone only, optional
   "weights": { ... },                           // absolute paths chosen by the app; the engine never guesses paths
   "mix": 1.0                                    // 0...1, default 1; absent or 1 on stage 1 (else bad_request)
 }
 ```
 A validation failure inside a stage names it: `stages[2]: scale 3 is not supported by drct (2, 4)`.
-`weights` per model (absolute FILE paths, QuantumStore blob URLs, extension-less; never a folder, no sibling manifest is read): seedvr2 `{"dit","vae","textPos","bits","groupSize"}` (bits 4|6|8 and the DiT group size come from the job); drct `{"model"}`; vosr `{"dit","ditArgs","vae","vaeConfig","dino"}` (published layout `dit/dit.safetensors`, `dit/args.json`, `vae/vae.safetensors`, `vae/vae-config.json`, `dino/dino.safetensors`); hone `{"model","wdn"}` (`model` = realesr-general-x4v3 and `wdn` = realesr-general-wdn-x4v3, both `model/model.safetensors`). An absent field -> `bad_request`; a path that does not exist -> `missing_weights` (the store verified the SHA-256 at install).
+`weights` per model (absolute FILE paths, QuantumStore blob URLs, extension-less; never a folder, no sibling manifest is read): seedvr2 `{"dit","vae","textPos","bits","groupSize"}` (bits 4|6|8 and the DiT group size come from the job); drct `{"model"}`; vosr `{"dit","ditArgs","vae","vaeConfig","dino"}` (published layout `dit/dit.safetensors`, `dit/args.json`, `vae/vae.safetensors`, `vae/vae-config.json`, `dino/dino.safetensors`); hone `{"model","wdn"}` (`model` = realesr-general-x4v3 and `wdn` = realesr-general-wdn-x4v3, both `model/model.safetensors`); anime `{"model"}` (one checkpoint converted by `tools/anime_convert.py`, `model/model.safetensors`). An absent field -> `bad_request`; a path that does not exist -> `missing_weights` (the store verified the SHA-256 at install).
 `tile.size` is in output pixels of the model's tile space (drct: the x4 network output, default 512, overlap 64; vosr: default
 2048, overlap 128; seedvr2: default 2048, overlap 128) and must exceed the overlap when non-zero (else `bad_request`).
 
@@ -63,7 +64,7 @@ ICC profile (8-bit sources) or is tagged sRGB; 16-bit TIFF keeps 16 bits per cha
 ## Events (all carry "id")
 ```json
 {"event":"started","id":"…","stages":n,"width":W,"height":H,"tiles":N,"stageTiles":[n1,…]}   // width/height = FINAL size; tiles = sum of stageTiles
-{"event":"loading","id":"…","stage":k,"what":"dit|vae|model|wdn|dino"}         // only when weights are not warm: seedvr2 vae,dit; drct model; vosr dit,vae,dino; hone model,wdn
+{"event":"loading","id":"…","stage":k,"what":"dit|vae|model|wdn|dino"}         // only when weights are not warm: seedvr2 vae,dit; drct model; vosr dit,vae,dino; hone model,wdn; anime model
 {"event":"progress","id":"…","stage":k,"tile":t,"tiles":N,"phase":"encode|dit|decode|model|dino","fraction":0.0-1.0}
 {"event":"done","id":"…","output":"/abs/dest.png","width":W,"height":H,"seconds":12.3,"peakGB":9.8,"seeds":[214035,null],"stageOutputs":["/abs/dir/stage-1.tif"],"estimates":{…}}
 {"event":"error","id":"…","message":"human readable","code":"bad_request|missing_weights|out_of_memory|io|internal"}
@@ -77,7 +78,7 @@ seed of seedvr2 / vosr stages, `null` for drct and hone (replaces the former `se
 so it renders as the same part of the full job).
 On cancel or error no `<output>` and no `.part` file remains, no intermediate is left behind, and the `stage-<k>.tif` files already written by that run are removed.
 
-Phases: seedvr2 `encode|dit|decode`; drct `model`; vosr `encode|dino|dit|decode`; hone `model`. `tile` is the 1-based output tile.
+Phases: seedvr2 `encode|dit|decode`; drct `model`; vosr `encode|dino|dit|decode`; hone `model`; anime `model`. `tile` is the 1-based output tile.
 A hone request's tiles are the network's 320 px source tiles (`started.tiles` = their count, one per tile of the picture's grid).
 A drct x2 request is planned and run in x4 space, then box-downscaled; `started.tiles` counts those x4 tiles.
 
@@ -108,3 +109,28 @@ first (one model resident at a time). `unload` and idle timeout release everythi
             {"model":"hone","scale":1,"weights":{"model":"/s/h1","wdn":"/s/h2"},"mix":0.5}]}}
 ```
 events: `started {stages:2,…}`, `loading {stage:1,what:"model"}`, `progress {stage:1,…}`, `loading {stage:2,what:"model"}` + `wdn`, `progress {stage:2,…}`, `done {seeds:[null,null],estimates:{…}}`.
+
+## `anime` (the dedicated anime / illustration upscalers)
+
+`model: "anime"` runs one converted checkpoint (`weights.model`) of the families below. The model picker offers each checkpoint as its own
+card; they are not a Hone setting. Required object `anime`:
+
+| Field | Meaning |
+|---|---|
+| `family` | `compact` (SRVGGNetCompact: realesr-animevideov3, 2xHFA2kCompact, AnimeJaNai ...), `rrdb` (RRDBNet: RealESRGAN_x4plus(_anime_6B), 4xHFA2k, AnimeSharp ...), `cugan` (Real-CUGAN UpCunet) |
+| `netScale` | the checkpoint's own scale: 2 or 4 (`compact`), 4 (`rrdb`), 2, 3 or 4 (`cugan`). The loaded weights are checked against it (a mismatch is an error before any tile runs) |
+| `act` | optional, `compact` only: `relu` or `leakyrelu` for a net whose weights carry no PReLU slopes (absent = read from the weights) |
+| `tileMode` | optional, `cugan` only: the official `tile_mode` (0 whole picture, 1 long side halved, N >= 2 about N tiles per side); absent = automatic (288 px tiles) |
+
+`scale` (1, 2, 3 or 4) is the OUTPUT factor: the net's passes run until the picture is at least that large (a x2 net asked for x4 runs twice), then
+the stage's antialiased bicubic resize brings it to exactly source x scale (a x4 net asked for x2 or x1 is resized down; a x2 net asked for
+x3 is resized from x4). There are no post filters, grain, estimates or seed; `tile.size` must be 0 or absent. `started.tiles` is the number of
+tiles of ONE pass (`compact`: 320 px cores, `rrdb`: 192 px cores, `cugan`: the official tile plan); progress counts the tiles of all passes.
+Weights are fp16 at rest and run in fp16. Tiling is the official one of each family: `compact` and `rrdb` use windows clipped to the
+picture with a 32 / 24 px halo (RealESRGANer.tile_process), `cugan` the official tiled mode (cache_mode 0, alpha 1) whose squeeze-excitation
+means are the mean of the per-tile means. Real-CUGAN "pro" checkpoints are not supported.
+
+The video stage is the stage job `{"stage": "anime", "input", "output", "params": {...}}` with params `family`, `weights` (the file),
+`scale` (target `"WxH"`, default `"3840x2160"`, as the Hone stage), `act`, `tile_mode`; it writes the ProRes 4444 stage file like Hone (without
+estimates, post filters, grain or stabiliser) and reports the usual `progress` (`enhance` frames, `encode`), `memory` and `done`
+(with `"family"`) events.
