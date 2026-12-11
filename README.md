@@ -58,7 +58,7 @@ SeedVR2 and Hone work on stills too. Video and image jobs share one render queue
 ## Install
 
 1. Download `Quantum-Upscaler-1.1.0.dmg`, open it and drag **Quantum Upscaler** onto **Applications**.
-2. Upscaler is not notarized yet. The first time, right-click the app and choose **Open**, or clear the quarantine flag once
+2. Upscaler is not notarized yet. The first time, macOS will refuse to open it: go to **System Settings › Privacy & Security** and click **Open Anyway** (shown after the first launch attempt), or clear the quarantine flag once
    with `xattr -dr com.apple.quarantine "/Applications/Quantum Upscaler.app"`.
 3. Launch Upscaler and open a video or an image: drag it onto the window or use **File > Open…** (⌘O).
 
