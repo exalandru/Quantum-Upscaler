@@ -48,7 +48,7 @@ public enum NetCatalogue {
     static let apache = NetLicence.permissive("Apache-2.0")
     static let ncsa = NetLicence.nonCommercial("CC-BY-NC-SA-4.0"), nc = NetLicence.nonCommercial("CC-BY-NC-4.0")
 
-    /// Every converted net the app knows. The catalogue ids and file names are those of the published repos (catalogue sequence 23).
+    /// Every converted net the app knows. The catalogue ids and file names are those of the published repos (catalogue sequence 24).
     public static let all: [NetSpec] = [
         NetSpec("realesr-animevideov3", model: "realesr-animevideov3", "Real-ESRGAN Anime Video v3", .anime(family: "compact"), scale: 4, bsd, video: true),
         NetSpec("2xhfa2kcompact", model: "hfa2k", file: "2xHFA2kCompact.safetensors", "2xHFA2kCompact", .anime(family: "compact"), scale: 2, ccby, video: true),
@@ -61,7 +61,7 @@ public enum NetCatalogue {
         NetSpec("4x-illustrationjanai-v1-esrgan", model: "illustrationjanai-v1-4x", "4x-IllustrationJaNai", .anime(family: "rrdb"), scale: 4, ncsa, video: false),
         NetSpec("2x-aniscale-2-compact", model: "aniscale-2-compact", "AniScale 2 Compact", .anime(family: "compact"), scale: 2, nc, video: true),
         NetSpec("2x-ani4kv2-compact", model: "ani4kv2-compact", "Ani4K v2 Compact", .anime(family: "compact"), scale: 2, nc, video: true),
-        // Photo: not published yet (the stage card shows them as not installed until they are).
+        // Photo (published 2026-12-11, catalogue sequence 24, release 1; repos DRCT-L-RealWebPhoto-v4-MLX, DAT-2-RealWebPhoto-v4-MLX, HAT-L-Nomos8k-otf-MLX, SwinIR-L-real-GAN-x4-MLX).
         NetSpec("drct-l-realwebphoto-v4", model: "drct-l-realwebphoto-v4", "DRCT-L RealWebPhoto v4", .drct, scale: 4, ccby, video: false),
         NetSpec("dat2-realwebphoto-v4", model: "dat2-realwebphoto-v4", "DAT-2 RealWebPhoto v4", .photo(family: "dat"), scale: 4, ccby, video: false),
         NetSpec("hat-l-nomos8k-otf", model: "hat-l-nomos8k-otf", "HAT-L Nomos8k otf", .photo(family: "hat"), scale: 4, ccby, video: false),
