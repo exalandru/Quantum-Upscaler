@@ -92,6 +92,154 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
   licensed under CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/). Changes: converted from fp32 to fp16;
   tensor names, shapes and values (apart from the rounding) unchanged.
 
+## Photo networks (stills: photos, x2 / x4)
+
+Each network below is a conversion of the author's checkpoint to MLX safetensors (format and tensor layout changed, values
+unchanged apart from the stated precision; no retraining). Installed through the shared model store. The architecture code is
+not shipped. No upstream author endorses Upscaler or the converted files.
+
+### 4xRealWebPhoto_v4_drct-l (DRCT-L RealWebPhoto v4) — CC BY 4.0, attribution required
+
+- Author: Philip Hofmann (Phhofm), 4xRealWebPhoto_v4_drct-l. Source: https://github.com/Phhofm/models (release
+  `4xRealWebPhoto_v4_drct-l`, file `4xRealWebPhoto_v4_drct-l.pth`; repository commit 43a9792f0b7fda901216fbcceb925af9885eafbd).
+- Architecture: DRCT (see "DRCT (architecture)" above, MIT).
+- Licence: CC BY 4.0, https://creativecommons.org/licenses/by/4.0/legalcode. The release text reads "License: CC-BY-0.4",
+  which is not an existing licence; it is read as the author's typo for CC-BY-4.0 (same author and series).
+- Attribution: "4xRealWebPhoto_v4_drct-l" by Philip Hofmann (Phhofm), https://github.com/Phhofm/models, licensed under CC BY 4.0.
+  Changes: converted to MLX safetensors.
+- Caveat: the repository has no licence file; the training data and the pretrained starting point are not established.
+
+### 4xRealWebPhoto_v4_dat2 (DAT-2 RealWebPhoto v4) — CC BY 4.0, attribution required
+
+- Author: Philip Hofmann (Phhofm), 4xRealWebPhoto_v4_dat2. Source: https://github.com/Phhofm/models (release
+  `4xRealWebPhoto_v4_dat2`, file `4xRealWebPhoto_v4_dat2.safetensors`; repository commit 43a9792f0b7fda901216fbcceb925af9885eafbd).
+- Architecture: DAT, Zheng Chen et al., https://github.com/zhengchen1999/DAT, Apache License 2.0 (text at the end of this file).
+- Licence: CC BY 4.0, https://creativecommons.org/licenses/by/4.0/legalcode (the release text states "CC-BY-4.0").
+- Attribution: "4xRealWebPhoto_v4_dat2" by Philip Hofmann (Phhofm), https://github.com/Phhofm/models, licensed under CC BY 4.0;
+  DAT: Zheng Chen et al., https://github.com/zhengchen1999/DAT (Apache-2.0). Changes: converted to MLX safetensors.
+- Caveat: the repository has no licence file; the training data and the pretrained starting point are not established.
+
+### 4xNomos8kHAT-L_otf (HAT-L Nomos8k otf) — CC BY 4.0, attribution required
+
+- Author: Philip Hofmann (Phhofm), 4xNomos8kHAT-L_otf. Source: https://github.com/Phhofm/models (release
+  `4xNomos8kHAT-L_otf`, file `4xNomos8kHAT-L_otf.safetensors`; repository commit 43a9792f0b7fda901216fbcceb925af9885eafbd).
+- Architecture: HAT, Xiangyu Chen et al., https://github.com/XPixelGroup/HAT, Apache License 2.0 (text at the end of this file).
+- Licence: CC BY 4.0, https://creativecommons.org/licenses/by/4.0/legalcode (the release text states "CC BY 4.0").
+- Attribution: "4xNomos8kHAT-L_otf" by Philip Hofmann (Phhofm), https://github.com/Phhofm/models, licensed under CC BY 4.0;
+  HAT: Xiangyu Chen et al., https://github.com/XPixelGroup/HAT (Apache-2.0). Changes: converted to MLX safetensors.
+- Caveat: the training data (the author's Nomos8k photographs) and the pretrained starting point are not established.
+
+### SwinIR-L real-world GAN x4 — Apache License 2.0
+
+- Author: Jingyun Liang et al., SwinIR, https://github.com/JingyunLiang/SwinIR. Source: release `v0.0`, file
+  `003_realSR_BSRGAN_DFOWMFC_s64w8_SwinIR-L_x4_GAN.pth` (repository commit 6545850fbf8df298df73d81f3e8cba638787c8bd).
+- Licence: Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0.txt (text at the end of this file). The upstream
+  repository has no NOTICE file. Changes: converted to MLX safetensors.
+- Caveat: the training data is not established.
+
+## Anime and illustration networks (stills; the first two also video)
+
+Networks marked **NON-COMMERCIAL** may not be used commercially (no commercial bundle, no paid service); the app shows their
+licence before the download.
+
+### realesr-animevideov3, RealESRGAN_x4plus, RealESRGAN_x4plus_anime_6B — BSD-3-Clause
+
+- Copyright (c) 2021, Xintao Wang. https://github.com/xinntao/Real-ESRGAN. The BSD 3-Clause licence text is in the section
+  "Real-ESRGAN realesr-general-x4v3" above, and applies to these networks unchanged.
+- Sources (release assets, no separate weights licence): `realesr-animevideov3.pth` (release v0.2.5.0),
+  `RealESRGAN_x4plus.pth` (release v0.1.0), `RealESRGAN_x4plus_anime_6B.pth` (release v0.2.2.4).
+- Attribution: Xintao Wang et al., Real-ESRGAN (https://github.com/xinntao/Real-ESRGAN). Changes: converted to MLX safetensors.
+  The x4plus network is also used by 4xHFA2k (below) as its starting point.
+
+### Real-CUGAN (11 variants) — MIT License
+
+- Copyright (c) 2022 bilibili. https://github.com/bilibili/ailab/tree/main/Real-CUGAN. Weights: `updated_weights.zip` of the
+  `Real-CUGAN` release (bilibili/ailab, repository commit 2799af78ef105b414cc4b796c67c8511acdcdf6f). Variants: 2x conservative,
+  2x no-denoise, 2x denoise1x, 2x denoise2x, 2x denoise3x; 3x conservative, 3x no-denoise, 3x denoise3x; 4x conservative,
+  4x no-denoise, 4x denoise3x.
+- Licence: the repository's `Real-CUGAN/LICENSE` (MIT). The repository's GitHub licence field is empty and the weights carry no
+  separate statement: the MIT licence is applied to the weights by inference, not independently confirmed.
+- Changes: converted to MLX safetensors.
+
+```
+MIT License
+
+Copyright (c) 2022 bilibili
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### 4xHFA2k and 2xHFA2kCompact — CC BY 4.0, attribution required
+
+- Author: Phhofm (model), musl (HFA2k dataset). Source: https://github.com/Phhofm/models (repository commit
+  43a9792f0b7fda901216fbcceb925af9885eafbd; `4xHFA2k/4xHFA2k.pth`, `2xHFA2kCompact/2xHFA2kCompact.pth`).
+- Licence: CC BY 4.0, https://creativecommons.org/licenses/by/4.0/legalcode (stated by the author in each model's README).
+- Attribution: "4xHFA2k" and "2xHFA2kCompact" by Phhofm, https://github.com/Phhofm/models, dataset HFA2k by musl, licensed under
+  CC BY 4.0. Changes: converted to MLX safetensors (fp16; values rounded to fp16).
+- Caveat: the repository has no licence file; the HFA2k dataset (frames from modern anime films) and its rights are not established.
+  4xHFA2k was fine-tuned from RealESRGAN_x4plus (BSD-3-Clause, above).
+
+### 2x-AnimeJaNai-HD-V3-Compact and 2x-AnimeJaNai-HD-V3-UltraCompact — CC BY-NC-SA 4.0 — NON-COMMERCIAL
+
+- Author: the-database (AnimeJaNai HD V3), https://github.com/the-database/mpv-upscale-2x_animejanai (release 3.0.0,
+  `2x_AnimeJaNai_HD_V3_ModelsOnly.zip`).
+- Licence: CC BY-NC-SA 4.0, https://creativecommons.org/licenses/by-nc-sa/4.0/legalcode. Non-commercial and share-alike: the
+  converted weights are published under the same licence.
+- Attribution: "AnimeJaNai HD V3" by the-database, https://github.com/the-database/mpv-upscale-2x_animejanai, licensed under
+  CC BY-NC-SA 4.0. Changes: converted to MLX safetensors (fp16; values rounded to fp16).
+
+### 4x-AnimeSharp — CC BY-NC-SA 4.0 — NON-COMMERCIAL
+
+- Author: Kim2091, https://huggingface.co/Kim2091/AnimeSharp (commit 7696d95ced82b0c1f2a41f6ac73336133f0a90e1; also named
+  4x-TextSharpV1, an interpolation of 4x-UltraSharp and 4x-TextSharp-v0.5).
+- Licence: CC BY-NC-SA 4.0, https://creativecommons.org/licenses/by-nc-sa/4.0/legalcode (the model card states
+  `license: cc-by-nc-sa-4.0`). Non-commercial and share-alike: the converted weights are published under the same licence.
+- Attribution: "4x-AnimeSharp" by Kim2091, https://huggingface.co/Kim2091/AnimeSharp, licensed under CC BY-NC-SA 4.0.
+  Changes: converted to MLX safetensors (fp16; values rounded to fp16).
+
+### 4x-IllustrationJaNai-V1-ESRGAN — CC BY-NC-SA 4.0 — NON-COMMERCIAL
+
+- Author: the-database (IllustrationJaNai V1), https://github.com/the-database/MangaJaNai (release 1.0.0,
+  `IllustrationJaNai_V1_ModelsOnly.zip`, file `4x_IllustrationJaNai_V1_ESRGAN_135k.pth`).
+- Licence: CC BY-NC-SA 4.0, https://creativecommons.org/licenses/by-nc-sa/4.0/legalcode. Non-commercial and share-alike: the
+  converted weights are published under the same licence.
+- Attribution: "IllustrationJaNai V1" by the-database, https://github.com/the-database/MangaJaNai, licensed under CC BY-NC-SA 4.0.
+  Changes: converted to MLX safetensors (fp16; values rounded to fp16).
+
+### 2x-AniScale-2-Compact — CC BY-NC 4.0 — NON-COMMERCIAL
+
+- Author: Sirosky (AniScale 2), https://github.com/Sirosky/Upscale-Hub (release `AniScale2`, file
+  `2x_AniScale2S_Compact_i8_60K.pth`).
+- Licence: CC BY-NC 4.0, https://creativecommons.org/licenses/by-nc/4.0/legalcode. Non-commercial; the converted weights are
+  published under the same licence.
+- Attribution: "AniScale 2" by Sirosky, https://github.com/Sirosky/Upscale-Hub, licensed under CC BY-NC 4.0. Changes: converted
+  to MLX safetensors (fp16; values rounded to fp16).
+
+### 2x-Ani4Kv2-Compact — CC BY-NC 4.0 — NON-COMMERCIAL
+
+- Author: Sirosky (Ani4K v2), https://github.com/Sirosky/Upscale-Hub (release `Ani4K-v2`, file
+  `2x_Ani4Kv2_G6i2_Compact_107500.pth`).
+- Licence: CC BY-NC 4.0, https://creativecommons.org/licenses/by-nc/4.0/legalcode. Non-commercial; the converted weights are
+  published under the same licence.
+- Attribution: "Ani4K v2" by Sirosky, https://github.com/Sirosky/Upscale-Hub, licensed under CC BY-NC 4.0. Changes: converted to
+  MLX safetensors (fp16; values rounded to fp16).
+
 ## Media I/O — Apple system frameworks
 
 Upscaler reads and writes video, audio and images with the AVFoundation, VideoToolbox, CoreVideo and ImageIO frameworks that ship with
@@ -101,7 +249,7 @@ macOS. No codec library is bundled with Upscaler.
 
 Copyright © 2024 Apple Inc. https://github.com/ml-explore/mlx-swift
 
-## Apache License 2.0 (full text, applies to SeedVR2)
+## Apache License 2.0 (full text, applies to SeedVR2, VOSR, DAT, HAT and SwinIR-L)
 
 ```
                                  Apache License

@@ -2,6 +2,8 @@
 ROOT      := $(abspath ../..)
 DIST      := $(ROOT)/dist
 APP       ?= $(DIST)/Quantum Upscaler.app
+# CFBundleVersion: one integer, the repo's commit count (monotonic on this branch). Override with BUILD=<n>.
+BUILD     ?= $(shell git -C "$(ROOT)" rev-list --count HEAD)
 
 .PHONY: engine app
 
@@ -24,7 +26,8 @@ app: engine
 	ENGBIN=$$(cd $(ENGINEDIR) && swift build -c release --show-bin-path); \
 	  cp $$ENGBIN/qu-engine "$(APP)/Contents/MacOS/qu-engine"; \
 	  cp $$ENGBIN/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib "$(APP)/Contents/MacOS/mlx.metallib"
-	cp Info.plist "$(APP)/Contents/Info.plist"
+	test -n "$(BUILD)" || { echo "BUILD is empty (git rev-list --count HEAD failed)" >&2; exit 1; }
+	sed -e 's/__BUILD__/$(BUILD)/g' Info.plist > "$(APP)/Contents/Info.plist"
 	cp Sources/QUCore/Resources/text_pos.safetensors Sources/QUCore/Resources/quantum-requirements.json \
 	   Sources/QUCore/Resources/THIRD-PARTY-NOTICES.md "$(APP)/Contents/Resources/"
 	cp $(ROOT)/assets/icons/icon.icns "$(APP)/Contents/Resources/AppIcon.icns"
