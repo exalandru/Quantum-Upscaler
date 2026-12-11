@@ -93,7 +93,7 @@ enum ModelTestSupport {
     }
 
     /// The per-stage keys of a (flat, single-model) request dictionary.
-    static let stageKeys = ["model", "variant", "scale", "seed", "colourFix", "tile", "hone", "anime", "weights", "mix"]
+    static let stageKeys = ["model", "variant", "scale", "seed", "colourFix", "tile", "hone", "anime", "photo", "weights", "mix"]
 
     /// A flat single-model request dictionary as the one-stage chain request of the wire format.
     static func chain(_ flat: [String: Any]) -> [String: Any] {

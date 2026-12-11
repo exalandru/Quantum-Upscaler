@@ -55,3 +55,18 @@ Next to it `CONVERT.json` holds the same facts and the sha256 / size of the outp
 | `rrdb` | `conv_first`, `body.<i>.rdb<j>.conv<k>`, `conv_body`, `conv_up1`, `conv_up2`, `conv_hr`, `conv_last` | BasicSR names; the old ESRGAN layout (`model.N...`, 4xHFA2k and other community files) is remapped by the converter; block count from the tensors |
 | `cugan` | `unet1.*`, `unet2.*`, `conv_final` (4x only), torch names | 60 tensors (2x, 3x), 62 (4x) |
 
+
+## Photo upscalers (`tools/photo_convert.py`)
+
+One safetensors file per checkpoint, `<model>/model.safetensors` (request `weights.model`), fp16, written by `tools/photo_convert.py <model> --src <checkpoint>`
+after it verifies the source's sha256 and tensor count. Tensor names and layouts are the upstream ones (convolutions `[out, in, kh, kw]`; the engine
+transposes at load), so a DRCT-L file converted from `4xRealWebPhoto_v4_drct-l.pth` loads exactly where `drct-l-4x-nomos2` does. The reference buffers
+(relative position indices, shift masks) are stored and compared with the reference construction at load; a difference is refused. Header metadata and
+`CONVERT.json` record the source file, sha256, URL, licence and its URL, the attribution line, the revision and the sha256 / size of the output.
+
+| Model (folder) | Family | Tensors | Source licence |
+|---|---|---|---|
+| `drct-l-realwebphoto-v4` | DRCT (request `model: "drct"`) | 1000 | CC-BY-4.0 |
+| `dat2-realwebphoto-v4` | `dat` | 2008 | CC-BY-4.0 |
+| `hat-l-nomos8k-otf` | `hat` | 1710 | CC-BY-4.0 |
+| `swinir-l-real-gan-x4` | `swinir` | 859 | Apache-2.0 |

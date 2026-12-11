@@ -36,20 +36,21 @@ One request = one source picture through a chain of 1…4 stages (models). The r
 Each stage object (1 … 4 of them, else `bad_request`):
 ```json
 {
-  "model": "seedvr2" | "drct" | "vosr" | "hone" | "anime",
+  "model": "seedvr2" | "drct" | "vosr" | "hone" | "anime" | "photo",
   "variant": "3b" | "7b" | "7b_sharp",          // seedvr2 only
-  "scale": 1 | 2 | 3 | 4,                       // seedvr2 1-4, drct 2 or 4, vosr 1, 2 or 4, hone 1, 2 or 4, anime 1, 2, 3 or 4 (others -> bad_request)
+  "scale": 1 | 2 | 3 | 4,                       // seedvr2 1-4, drct 2 or 4, vosr 1, 2 or 4, hone 1, 2 or 4, anime 1, 2, 3 or 4, photo 2 or 4 (others -> bad_request)
   "seed": 214035,                               // seedvr2 and vosr (required, always concrete: the app draws it); drct and hone ignore it
   "colourFix": true,                            // seedvr2 LAB / vosr wavelet; drct and hone ignore it
   "tile": {"size": 0},                          // 0 = engine default for the model (hone: must be 0 or absent)
   "anime": {"family":"compact","netScale":4,"act":"relu","tileMode":2},   // anime only, required (see below)
-  "hone": {"mode":"auto","noise":0,"details":0,"sharpen":0,"grain":0,"grainSize":1,"recover":0.2},   // hone only, optional
+  "photo": {"family":"dat","netScale":4},      // photo only, required (see below)
+  "hone": {"net":"compact","mode":"auto","noise":0,"details":0,"sharpen":0,"grain":0,"grainSize":1,"recover":0.2},   // hone only, optional
   "weights": { ... },                           // absolute paths chosen by the app; the engine never guesses paths
   "mix": 1.0                                    // 0...1, default 1; absent or 1 on stage 1 (else bad_request)
 }
 ```
 A validation failure inside a stage names it: `stages[2]: scale 3 is not supported by drct (2, 4)`.
-`weights` per model (absolute FILE paths, QuantumStore blob URLs, extension-less; never a folder, no sibling manifest is read): seedvr2 `{"dit","vae","textPos","bits","groupSize"}` (bits 4|6|8 and the DiT group size come from the job); drct `{"model"}`; vosr `{"dit","ditArgs","vae","vaeConfig","dino"}` (published layout `dit/dit.safetensors`, `dit/args.json`, `vae/vae.safetensors`, `vae/vae-config.json`, `dino/dino.safetensors`); hone `{"model","wdn"}` (`model` = realesr-general-x4v3 and `wdn` = realesr-general-wdn-x4v3, both `model/model.safetensors`); anime `{"model"}` (one checkpoint converted by `tools/anime_convert.py`, `model/model.safetensors`). An absent field -> `bad_request`; a path that does not exist -> `missing_weights` (the store verified the SHA-256 at install).
+`weights` per model (absolute FILE paths, QuantumStore blob URLs, extension-less; never a folder, no sibling manifest is read): seedvr2 `{"dit","vae","textPos","bits","groupSize"}` (bits 4|6|8 and the DiT group size come from the job); drct `{"model"}`; vosr `{"dit","ditArgs","vae","vaeConfig","dino"}` (published layout `dit/dit.safetensors`, `dit/args.json`, `vae/vae.safetensors`, `vae/vae-config.json`, `dino/dino.safetensors`); hone `{"model","wdn"}` (`model` = realesr-general-x4v3 and `wdn` = realesr-general-wdn-x4v3, both `model/model.safetensors`; with `hone.net` `drct` only `{"model"}`, a DRCT-L file); anime `{"model"}` (one checkpoint converted by `tools/anime_convert.py`, `model/model.safetensors`); photo `{"model"}` (one checkpoint converted by `tools/photo_convert.py`, `model/model.safetensors`). An absent field -> `bad_request`; a path that does not exist -> `missing_weights` (the store verified the SHA-256 at install).
 `tile.size` is in output pixels of the model's tile space (drct: the x4 network output, default 512, overlap 64; vosr: default
 2048, overlap 128; seedvr2: default 2048, overlap 128) and must exceed the overlap when non-zero (else `bad_request`).
 
@@ -58,13 +59,21 @@ estimates of the picture itself) | `relative` (the numbers are added to the esti
 `noise`, `details`, `sharpen` in -1...1; `grain` >= 0 (amount); `grainSize` >= 0 (px); `recover` in 0...1 (blend back to the Lanczos
 of the input). Absent numbers take the video stage defaults: `recover` 0.2, `grainSize` 1, the others 0. The grain seed is fixed (42), so a run is deterministic. Output: the x4 result as is for
 `scale` 4, the same antialiased resize as the video stage for 2 and 1. `scale` 3 -> `bad_request`.
+
+`hone.net` chooses the network of Hone's super-resolution step: `compact` (default; absent = `compact`, byte-identical to Hone before the field existed)
+is the realesr-general x4v3 pair (`weights.model` + `weights.wdn`, 320 px tiles, the Noise value drives the DNI blend); `drct` runs a DRCT-L
+checkpoint (`weights.model` only) over the picture with the DRCT runner's tile plan (x4 space 512 px, overlap 64) and fp16 compute, and the rest of
+the chain (details, sharpen, recover, grain, exact-size finish) is the same code. The app's "Fine" is DRCT-L RealWebPhoto v4 and its "Clean source" DRCT-L
+Nomos2: two weight files, one net. **Noise is ignored with `drct`** (there is no DNI blend of two DRCT checkpoints: a 50 % weight mix of the
+Nomos2 and RealWebPhoto files is garbage): the request is accepted and `done.estimates` carries `"noiseIgnored": 1` besides `noise`, `details`, `sharpen`.
+`started.tiles` is the DRCT plan's tile count with `drct`; `loading` names `model` only.
 Output size = source (or region) size × the product of the stages' scales (each side), exactly. The output keeps the source's
 ICC profile (8-bit sources) or is tagged sRGB; 16-bit TIFF keeps 16 bits per channel end to end where the model output allows.
 
 ## Events (all carry "id")
 ```json
 {"event":"started","id":"…","stages":n,"width":W,"height":H,"tiles":N,"stageTiles":[n1,…]}   // width/height = FINAL size; tiles = sum of stageTiles
-{"event":"loading","id":"…","stage":k,"what":"dit|vae|model|wdn|dino"}         // only when weights are not warm: seedvr2 vae,dit; drct model; vosr dit,vae,dino; hone model,wdn; anime model
+{"event":"loading","id":"…","stage":k,"what":"dit|vae|model|wdn|dino"}         // only when weights are not warm: seedvr2 vae,dit; drct model; vosr dit,vae,dino; hone model,wdn (`model` only with `hone.net` `drct`); anime model; photo model
 {"event":"progress","id":"…","stage":k,"tile":t,"tiles":N,"phase":"encode|dit|decode|model|dino","fraction":0.0-1.0}
 {"event":"done","id":"…","output":"/abs/dest.png","width":W,"height":H,"seconds":12.3,"peakGB":9.8,"seeds":[214035,null],"stageOutputs":["/abs/dir/stage-1.tif"],"estimates":{…}}
 {"event":"error","id":"…","message":"human readable","code":"bad_request|missing_weights|out_of_memory|io|internal"}
@@ -78,7 +87,7 @@ seed of seedvr2 / vosr stages, `null` for drct and hone (replaces the former `se
 so it renders as the same part of the full job).
 On cancel or error no `<output>` and no `.part` file remains, no intermediate is left behind, and the `stage-<k>.tif` files already written by that run are removed.
 
-Phases: seedvr2 `encode|dit|decode`; drct `model`; vosr `encode|dino|dit|decode`; hone `model`; anime `model`. `tile` is the 1-based output tile.
+Phases: seedvr2 `encode|dit|decode`; drct `model`; vosr `encode|dino|dit|decode`; hone `model`; anime `model`; photo `model`. `tile` is the 1-based output tile.
 A hone request's tiles are the network's 320 px source tiles (`started.tiles` = their count, one per tile of the picture's grid).
 A drct x2 request is planned and run in x4 space, then box-downscaled; `started.tiles` counts those x4 tiles.
 
@@ -109,6 +118,25 @@ first (one model resident at a time). `unload` and idle timeout release everythi
             {"model":"hone","scale":1,"weights":{"model":"/s/h1","wdn":"/s/h2"},"mix":0.5}]}}
 ```
 events: `started {stages:2,…}`, `loading {stage:1,what:"model"}`, `progress {stage:1,…}`, `loading {stage:2,what:"model"}` + `wdn`, `progress {stage:2,…}`, `done {seeds:[null,null],estimates:{…}}`.
+
+## `photo` (the photo transformer upscalers)
+
+`model: "photo"` runs one converted checkpoint (`weights.model`) of a photo transformer family: `dat` (DAT-2 4xRealWebPhoto v4), `hat` (HAT-L
+4xNomos8kHAT-L otf), `swinir` (SwinIR-L real-world GAN x4). Required object `photo`: `family` and `netScale` (4 for every family; a checkpoint of
+another architecture fails at load, before any tile runs). `scale` is 2 or 4: x4 is the network's result clamped to 0...1, x2 its exact 2 x 2 area
+average (as drct). No post filters, estimates or seed; `tile.size` must be 0 or absent: each family tiles as its reference implementation does
+(fp16 compute, one resident model):
+
+| Family | Reference tiling reproduced | `started.tiles` |
+|---|---|---|
+| `dat` | `DATModel.test` with `use_chop`: `h // 200 + 1` by `w // 200 + 1` partitions, mirrored padding to a multiple of the partition count, 16 px shave on the shared sides, no blending | the partition count |
+| `hat` | `HATModel.tile_process` with the reference's example tile 256 / pad 32 on the picture padded (reflect) to a multiple of 16; centres copied, no blending | the tile count |
+| `swinir` | `main_test_swinir.py`: mirrored padding up to the next multiple of 8 (a whole window more when already a multiple), then the whole picture, or, when the padded picture exceeds 256 px on a side and both sides exceed 40 px, `--tile 256 --tile_overlap 32` windows whose overlaps are averaged | the tile count (1 for the whole picture) |
+
+The tiling is the reference's, not the DRCT runner's context-and-blend plan: on a picture larger than a tile the reference's own output differs from
+its whole-picture output (halo and zero-padding effects, up to 27 % of the output range on the DAT golden), and the runner reproduces the reference's tiled
+output. The DRCT-L RealWebPhoto checkpoint needs no `photo` family: it is `model: "drct"` with its own `weights.model` (same 1000 tensors as Nomos2).
+Real-ESRGAN x4plus is `model: "anime"`, family `rrdb`, `netScale` 4.
 
 ## `anime` (the dedicated anime / illustration upscalers)
 

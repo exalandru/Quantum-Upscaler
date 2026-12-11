@@ -68,6 +68,35 @@ public final class DRCTImageRunner: @unchecked Sendable {
             .stageRender()
     }
 
+    /// The x4 network result of `src`, [4H, 4W, 3] float32 clamped to 0...1: output-space tiles (`tilePlan`, 64 px overlap) of the
+    /// network run on a window-aligned source crop with context, blended with `TileBlender`. Shared by the DRCT runner and Hone's `drct` net.
+    /// `samplePeak` is called after each tile so the caller can keep its peak-memory maximum.
+    static func upscaleX4(_ net: DRCT, src: TiledImageSupport.Source, tileSize: Int, cancel: CancelToken,
+                          progress: @escaping @Sendable (RunProgress) throws -> Void, samplePeak: () -> Void) throws -> MLXArray {
+        let W = src.width, H = src.height
+        let netW = W * netScale, netH = H * netScale
+        let tiles = try tilePlan(outW: netW, outH: netH, tileSize: tileSize)
+        let n = tiles.count
+        let blender = TileBlender(width: netW, height: netH, overlap: tileOverlap)
+        for (i, t) in tiles.enumerated() {
+            try cancel.check()
+            try progress(RunProgress(tile: i, tiles: n, phase: "model", fraction: Double(i) / Double(n)))
+            let r0 = SeedVR2ImageRunner.sourceRect(for: t, scale: netScale, width: W, height: H)
+            let (x0, y0, x1, y1) = contextRect(r0, width: W, height: H)
+            let sw = x1 - x0, sh = y1 - y0
+            let x = TiledImageSupport.unitImage(rgb48: src.rgb48, width: W, x: x0, y: y0, w: sw, h: sh)
+                .expandedDimensions(axis: 0)
+            let y = clip(net.upscale4x(x), min: 0, max: 1)[0]                      // [4sh, 4sw, 3] float32
+            let ox = t.x - x0 * netScale, oy = t.y - y0 * netScale
+            blender.add(y[oy ..< (oy + t.h), ox ..< (ox + t.w), 0...], at: t)
+            samplePeak()
+            Memory.clearCache()
+            try progress(RunProgress(tile: i, tiles: n, phase: "model", fraction: Double(i + 1) / Double(n)))
+        }
+        try cancel.check()
+        return blender.result()
+    }
+
     func renderFloat(_ r: ModelRequest, src: TiledImageSupport.Source, cancel: CancelToken,
                      progress: @escaping @Sendable (RunProgress) throws -> Void) throws -> Rendered {
         guard r.model == "drct", let modelPath = r.weights.model else { throw EngineError("not a drct request") }
@@ -79,9 +108,7 @@ public final class DRCTImageRunner: @unchecked Sendable {
 
         let W = src.width, H = src.height
         let netW = W * Self.netScale, netH = H * Self.netScale
-        let tiles = try Self.tilePlan(outW: netW, outH: netH, tileSize: r.tileSize)
-        let n = tiles.count
-        let blender = TileBlender(width: netW, height: netH, overlap: Self.tileOverlap)
+        _ = try Self.tilePlan(outW: netW, outH: netH, tileSize: r.tileSize)    // a bad tile size fails before the weights load
 
         let key = TiledImageSupport.identityKey([file])
         if let k = loadedKey, k != key { unload() }
@@ -97,24 +124,7 @@ public final class DRCTImageRunner: @unchecked Sendable {
         let net = model!
         samplePeak()
 
-        for (i, t) in tiles.enumerated() {
-            try cancel.check()
-            try progress(RunProgress(tile: i, tiles: n, phase: "model", fraction: Double(i) / Double(n)))
-            let r0 = SeedVR2ImageRunner.sourceRect(for: t, scale: Self.netScale, width: W, height: H)
-            let (x0, y0, x1, y1) = Self.contextRect(r0, width: W, height: H)
-            let sw = x1 - x0, sh = y1 - y0
-            let x = TiledImageSupport.unitImage(rgb48: src.rgb48, width: W, x: x0, y: y0, w: sw, h: sh)
-                .expandedDimensions(axis: 0)
-            let y = clip(net.upscale4x(x), min: 0, max: 1)[0]                      // [4sh, 4sw, 3] float32
-            let ox = t.x - x0 * Self.netScale, oy = t.y - y0 * Self.netScale
-            blender.add(y[oy ..< (oy + t.h), ox ..< (ox + t.w), 0...], at: t)
-            samplePeak()
-            Memory.clearCache()
-            try progress(RunProgress(tile: i, tiles: n, phase: "model", fraction: Double(i + 1) / Double(n)))
-        }
-
-        try cancel.check()
-        var result = blender.result()                                              // [4H, 4W, 3] float32
+        var result = try Self.upscaleX4(net, src: src, tileSize: r.tileSize, cancel: cancel, progress: progress, samplePeak: samplePeak)
         var outW = netW, outH = netH
         if r.scale == 2 {
             // exact 2x2 box (area average) of the x4 result

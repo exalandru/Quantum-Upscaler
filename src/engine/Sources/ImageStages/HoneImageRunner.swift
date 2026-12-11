@@ -1,3 +1,4 @@
+import DRCTMLX
 import Foundation
 import Imaging
 import MLX
@@ -9,25 +10,31 @@ import SeedVR2MLX
 /// weight, the x4 result is tiled exactly as the stage tiles it (`HoneNet.srX4`), resized to the target (x4 as is, x2 / x1 with the
 /// stage's antialiased resize), then details / sharpen / recover / grain (fixed seed). A picture has no stabiliser.
 /// One model resident: the network is cached by both weight files and the DNI weight, because the blend is baked in at load.
+///
+/// `hone.net` chooses the super-resolution step: `compact` (default) is the network above; `drct` runs a DRCT-L checkpoint over the whole
+/// picture instead (the DRCT runner's tiles, `DRCTImageRunner.upscaleX4`, fp16) and everything after the network is the same chain. The DNI blend
+/// belongs to the compact pair, so with `drct` the Noise value is ignored and `done.estimates` says so (`noiseIgnored`).
 public final class HoneImageRunner: @unchecked Sendable {
     /// The grain seed of a picture: the stage's default (frame 0 of the stage's seed sequence).
     static let grainSeed = HoneFrame.defaultSeed
 
     private var net: HoneNet?
+    private var drct: DRCT?
     private var loadedKey: String?
 
     public init() {}
 
-    public var isLoaded: Bool { net != nil }
+    public var isLoaded: Bool { net != nil || drct != nil }
 
     public func unload() {
-        net = nil; loadedKey = nil
+        net = nil; drct = nil; loadedKey = nil
         Memory.clearCache()
     }
 
-    /// The network's tile grid over a source of `srcW x srcH` (HoneNet's 320 px cores), as tiles in x4 output pixels: the protocol's
-    /// `tiles` count is its length.
-    static func tilePlan(srcW: Int, srcH: Int) -> [Tile] {
+    /// The network's tile grid over a source of `srcW x srcH` (HoneNet's 320 px cores; with net `drct` the DRCT runner's default grid), as
+    /// tiles in x4 output pixels: the protocol's `tiles` count is its length.
+    static func tilePlan(srcW: Int, srcH: Int, net: String? = nil) throws -> [Tile] {
+        if net == "drct" { return try DRCTImageRunner.tilePlan(outW: srcW * DRCTImageRunner.netScale, outH: srcH * DRCTImageRunner.netScale, tileSize: 0) }
         let s = HoneNet.scale
         var out: [Tile] = []
         for (y0, y1) in HoneMath.tileRanges(srcH, core: HoneNet.tileCore) {
@@ -64,11 +71,12 @@ public final class HoneImageRunner: @unchecked Sendable {
 
     func renderFloat(_ r: ModelRequest, src: TiledImageSupport.Source, cancel: CancelToken,
                      progress: @escaping @Sendable (RunProgress) throws -> Void) throws -> Rendered {
-        guard r.model == "hone", let generalPath = r.weights.model, let wdnPath = r.weights.wdn else {
+        let useDRCT = r.hone?.net == "drct"
+        guard r.model == "hone", let generalPath = r.weights.model, useDRCT || r.weights.wdn != nil else {
             throw EngineError("not a hone request")
         }
         guard [1, 2, 4].contains(r.scale) else { throw EngineError("hone supports scale 1, 2 or 4 (got \(r.scale))") }
-        for (name, path) in [("model", generalPath), ("wdn", wdnPath)] {
+        for (name, path) in [("model", generalPath), ("wdn", useDRCT ? generalPath : r.weights.wdn!)] {
             guard FileManager.default.fileExists(atPath: path) else { throw EngineError("\(name): file not found: \(path)") }
         }
 
@@ -79,8 +87,9 @@ public final class HoneImageRunner: @unchecked Sendable {
         let tw = src.width * r.scale, th = src.height * r.scale
         let peak = Memory.peakMemory
         Memory.clearCache()
-        return Rendered(image: image, width: tw, height: th, peakBytes: peak,
-                        estimates: ["noise": auto.noise, "details": auto.details, "sharpen": auto.sharpen])
+        var estimates = ["noise": auto.noise, "details": auto.details, "sharpen": auto.sharpen]
+        if useDRCT { estimates["noiseIgnored"] = 1 }
+        return Rendered(image: image, width: tw, height: th, peakBytes: peak, estimates: estimates)
     }
 
     /// The auto values of the WHOLE picture, also for a preview region: a region must render as the same part of the full job.
@@ -98,23 +107,34 @@ public final class HoneImageRunner: @unchecked Sendable {
         let values = try HoneMath.resolveValues(mode: hone.mode ?? "auto", params: Self.params(hone), auto: Self.autoValues(src))
 
         try cancel.check()
-        let dni = HoneMath.dniWeight(noise: values.noise)
-        let key = TiledImageSupport.identityKey([URL(fileURLWithPath: r.weights.model ?? ""), URL(fileURLWithPath: r.weights.wdn ?? "")])
-            + "|dni=\(dni)"
-        if let k = loadedKey, k != key { unload() }
-        if net == nil {
-            net = try HoneNet(dniWeight: dni, general: URL(fileURLWithPath: r.weights.model ?? ""),
-                              wdn: URL(fileURLWithPath: r.weights.wdn ?? ""))
-            loadedKey = key
-        }
-        let network = net!
-
         let rgb = MediaGeometry.floatFrame(rgb48: src.rgb48, width: W, height: H)
         let lanczos = HoneFrame.lanczosReference(rgb, width: W, height: H, tw: tw, th: th)
-        let n = Self.tilePlan(srcW: W, srcH: H).count
-        let x4 = try network.srX4(rgb) { finished in
-            try cancel.check()
-            try progress(RunProgress(tile: finished - 1, tiles: n, phase: "model", fraction: Double(finished) / Double(n)))
+        let x4: MLXArray
+        if hone.net == "drct" {
+            let file = URL(fileURLWithPath: r.weights.model ?? "")
+            let key = TiledImageSupport.identityKey([file]) + "|net=drct"
+            if let k = loadedKey, k != key { unload() }
+            if drct == nil {
+                drct = try DRCT(safetensors: file, dtype: .float16)
+                loadedKey = key
+            }
+            x4 = try DRCTImageRunner.upscaleX4(drct!, src: src, tileSize: 0, cancel: cancel, progress: progress, samplePeak: {})
+        } else {
+            let dni = HoneMath.dniWeight(noise: values.noise)
+            let key = TiledImageSupport.identityKey([URL(fileURLWithPath: r.weights.model ?? ""), URL(fileURLWithPath: r.weights.wdn ?? "")])
+                + "|dni=\(dni)"
+            if let k = loadedKey, k != key { unload() }
+            if net == nil {
+                net = try HoneNet(dniWeight: dni, general: URL(fileURLWithPath: r.weights.model ?? ""),
+                                  wdn: URL(fileURLWithPath: r.weights.wdn ?? ""))
+                loadedKey = key
+            }
+            let network = net!
+            let n = try Self.tilePlan(srcW: W, srcH: H).count
+            x4 = try network.srX4(rgb) { finished in
+                try cancel.check()
+                try progress(RunProgress(tile: finished - 1, tiles: n, phase: "model", fraction: Double(finished) / Double(n)))
+            }
         }
         // x4 is the target as is; x2 and x1 take the stage's antialiased resize
         let sr = r.scale == 4 ? x4 : HoneFrame.resizeToTarget(x4, width: W, height: H, tw: tw, th: th)

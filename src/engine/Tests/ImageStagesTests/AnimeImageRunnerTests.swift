@@ -153,6 +153,9 @@ final class AnimeImageRunnerTests: MLXTestCase {
     func testCompactNativeAndOtherScales() throws { try check("realesr-animevideov3", family: "compact", netScale: 4, scales: [4, 2, 1], bound: 0.00388 + 1e-4) }
     func testCompactX2NetAskedForX4RunsTwice() throws { try check("2xHFA2kCompact", family: "compact", netScale: 2, scales: [2, 4], bound: 0.0038 + 1e-4) }
     func testRRDBNativeAndHalf() throws { try check("RealESRGAN_x4plus_anime_6B", family: "rrdb", netScale: 4, scales: [4, 2], bound: 0.01188 + 1e-4) }
+    /// Real-ESRGAN x4plus (the photo model of the lineup) is an image model choice of the `anime` family `rrdb`: native x4 within its
+    /// measured fp16 bound (0.00860), and the x2 / x1 resizes.
+    func testRealESRGANx4plusIsRunnableAsAnImageModel() throws { try check("RealESRGAN_x4plus", family: "rrdb", netScale: 4, scales: [4, 2, 1], bound: 0.00860 + 1e-4) }
     func testCuganNativeAndThree() throws { try check("realcugan-up2x-conservative", family: "cugan", netScale: 2, scales: [2, 3, 4], bound: 0.00545 + 1e-4) }
 
     func testNetScaleMustMatchTheWeights() throws {

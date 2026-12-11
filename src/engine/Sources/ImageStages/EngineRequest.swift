@@ -16,8 +16,10 @@ public struct ModelRequest: Codable, Sendable, Equatable {
     ///  - drct:    `model`                                           (`model/model.safetensors`)
     ///  - vosr:    `dit`, `ditArgs`, `vae`, `vaeConfig`, `dino`      (`dit/dit.safetensors`, `dit/args.json`, `vae/vae.safetensors`,
     ///                                                                 `vae/vae-config.json`, `dino/dino.safetensors`)
-    ///  - hone:    `model` (realesr-general-x4v3, `model/model.safetensors`) and `wdn` (realesr-general-wdn-x4v3, same logical path)
+    ///  - hone:    `model` (realesr-general-x4v3, `model/model.safetensors`) and `wdn` (realesr-general-wdn-x4v3, same logical path);
+    ///             with `hone.net` "drct" only `model` (a DRCT-L file, as for drct)
     ///  - anime:   `model` (the checkpoint converted by tools/anime_convert.py, `model/model.safetensors`)
+    ///  - photo:   `model` (the checkpoint converted by tools/photo_convert.py, `model/model.safetensors`)
     public struct Weights: Codable, Sendable, Equatable {
         public var dit: String?
         public var vae: String?
@@ -38,12 +40,12 @@ public struct ModelRequest: Codable, Sendable, Equatable {
         }
 
         /// The (field name, path) pairs a model needs, in a fixed order; nil path = field absent from the request.
-        public func required(for model: String) -> [(name: String, path: String?)] {
+        public func required(for model: String, honeNet: String? = nil) -> [(name: String, path: String?)] {
             switch model {
             case "seedvr2": return [("dit", dit), ("vae", vae), ("textPos", textPos)]
             case "drct": return [("model", self.model)]
-            case "hone": return [("model", self.model), ("wdn", wdn)]
-            case "anime": return [("model", self.model)]
+            case "hone": return honeNet == "drct" ? [("model", self.model)] : [("model", self.model), ("wdn", wdn)]
+            case "anime", "photo": return [("model", self.model)]
             default: return [("dit", dit), ("ditArgs", ditArgs), ("vae", vae), ("vaeConfig", vaeConfig), ("dino", dino)]
             }
         }
@@ -52,7 +54,13 @@ public struct ModelRequest: Codable, Sendable, Equatable {
     /// The Hone parameters of a `hone` request: the video Hone stage's job params under camelCase names. Absent object = mode
     /// "auto"; absent numbers take the video Hone stage's defaults (recover 0.2, grainSize 1, others 0). Ranges (validated): noise, details, sharpen in -1...1; grain, grainSize >= 0;
     /// recover in 0...1. `mode` "auto" takes the estimates of the picture, "relative" adds the numbers to them, "manual" uses them.
+    /// `net` selects the network of Hone's super-resolution step: "compact" (default, absent = compact: the realesr-general x4v3 pair,
+    /// `weights.model` + `weights.wdn`, byte-identical to Hone before the field existed) or "drct" (a DRCT-L checkpoint in `weights.model`,
+    /// `weights.wdn` not used: DRCT-L RealWebPhoto v4 is Hone's "Fine", DRCT-L Nomos2 its "Clean source"). The DNI weight that `noise`
+    /// drives exists only for the compact pair: with `net` "drct" the noise value is ignored and `done.estimates` carries `noiseIgnored: 1`.
     public struct Hone: Codable, Sendable, Equatable {
+        public static let nets = ["compact", "drct"]
+        public var net: String?
         public var mode: String?
         public var noise: Double?
         public var details: Double?
@@ -61,8 +69,8 @@ public struct ModelRequest: Codable, Sendable, Equatable {
         public var grainSize: Double?
         public var recover: Double?
         public init(mode: String? = nil, noise: Double? = nil, details: Double? = nil, sharpen: Double? = nil,
-                    grain: Double? = nil, grainSize: Double? = nil, recover: Double? = nil) {
-            self.mode = mode; self.noise = noise; self.details = details; self.sharpen = sharpen
+                    grain: Double? = nil, grainSize: Double? = nil, recover: Double? = nil, net: String? = nil) {
+            self.net = net; self.mode = mode; self.noise = noise; self.details = details; self.sharpen = sharpen
             self.grain = grain; self.grainSize = grainSize; self.recover = recover
         }
     }
@@ -78,6 +86,15 @@ public struct ModelRequest: Codable, Sendable, Equatable {
         public init(family: String, netScale: Int, act: String? = nil, tileMode: Int? = nil) {
             self.family = family; self.netScale = netScale; self.act = act; self.tileMode = tileMode
         }
+    }
+    /// The `photo` object of a `photo` request (the photo transformer upscalers, `PhotoImageRunner`): `family` (dat | hat | swinir) and
+    /// `netScale` (the checkpoint's own scale, 4 for every family; the weights are checked against the family) are required. The request's
+    /// `scale` (2 or 4) is the OUTPUT factor: x4 is the network's result as is, x2 its exact 2 x 2 area average. Each family tiles as its
+    /// reference implementation does (dat: `use_chop`; hat: `tile_process`; swinir: its overlapping tiles), so `tile.size` is not used.
+    public struct Photo: Codable, Sendable, Equatable {
+        public var family: String
+        public var netScale: Int
+        public init(family: String, netScale: Int) { self.family = family; self.netScale = netScale }
     }
     public struct Region: Codable, Sendable, Equatable {
         public var x: Int, y: Int, w: Int, h: Int
@@ -105,11 +122,13 @@ public struct ModelRequest: Codable, Sendable, Equatable {
     public var hone: Hone?
     /// Anime parameters (`anime` requests only; required there).
     public var anime: Anime?
+    /// Photo parameters (`photo` requests only; required there).
+    public var photo: Photo?
 
     public init(model: String, variant: String?, input: String, output: String, format: String,
                 quality: Double?, scale: Int, seed: UInt64?, colourFix: Bool?,
-                region: Region?, tile: TileSpec?, weights: Weights, hone: Hone? = nil, anime: Anime? = nil) {
-        self.anime = anime
+                region: Region?, tile: TileSpec?, weights: Weights, hone: Hone? = nil, anime: Anime? = nil, photo: Photo? = nil) {
+        self.anime = anime; self.photo = photo
         self.model = model; self.variant = variant; self.input = input; self.output = output
         self.format = format; self.quality = quality; self.scale = scale; self.seed = seed
         self.colourFix = colourFix; self.region = region; self.tile = tile; self.weights = weights; self.hone = hone
@@ -151,6 +170,7 @@ public extension ModelRequest {
     /// Hone parameter ranges (see `EngineRequest.Hone`); a `bad_request` names the field.
     func validateHone(_ h: Hone) throws {
         func bad(_ m: String) -> EngineRequestError { EngineRequestError(code: "bad_request", message: m) }
+        if let net = h.net, !Hone.nets.contains(net) { throw bad("hone.net '\(net)' is not \(Hone.nets.joined(separator: " or "))") }
         let mode = h.mode ?? "auto"
         guard ["auto", "relative", "manual"].contains(mode) else {
             throw bad("hone.mode '\(mode)' is not auto, relative or manual")
@@ -180,15 +200,23 @@ public extension ModelRequest {
         case "vosr": scaleSet = [1, 2, 4]
         case "hone": scaleSet = [1, 2, 4]
         case "anime": scaleSet = [1, 2, 3, 4]
+        case "photo": scaleSet = [2, 4]
         default:
-            throw bad("unknown model '\(model)' (seedvr2, drct, vosr, hone, anime)")
+            throw bad("unknown model '\(model)' (seedvr2, drct, vosr, hone, anime, photo)")
         }
         guard scaleSet.contains(scale) else {
             throw bad("scale \(scale) is not supported by \(model) (\(scaleSet.map(String.init).joined(separator: ", ")))")
         }
-        if model != "drct" && model != "hone" && model != "anime" && seed == nil { throw bad("seed is required for \(model)") }
+        if model != "drct" && model != "hone" && model != "anime" && model != "photo" && seed == nil { throw bad("seed is required for \(model)") }
         if hone != nil && model != "hone" { throw bad("the hone object is only for model hone (got \(model))") }
         if anime != nil && model != "anime" { throw bad("the anime object is only for model anime (got \(model))") }
+        if photo != nil && model != "photo" { throw bad("the photo object is only for model photo (got \(model))") }
+        if model == "photo" {
+            guard let p = photo else { throw bad("the photo object (family, netScale) is required for model photo") }
+            guard PhotoImageRunner.families.contains(p.family) else { throw bad("photo.family '\(p.family)' is not \(PhotoImageRunner.families.joined(separator: ", "))") }
+            guard p.netScale == 4 else { throw bad("photo.netScale must be 4 (got \(p.netScale))") }
+            guard tileSize == 0 else { throw bad("tile.size is not used by photo (each family tiles as its reference does); send 0 or omit it") }
+        }
         if model == "anime" {
             guard let a = anime else { throw bad("the anime object (family, netScale) is required for model anime") }
             guard AnimeModel.families.contains(a.family) else { throw bad("anime.family '\(a.family)' is not \(AnimeModel.families.joined(separator: ", "))") }
@@ -201,7 +229,7 @@ public extension ModelRequest {
         }
         if model == "hone" {
             if let h = hone { try validateHone(h) }
-            guard tileSize == 0 else { throw bad("tile.size is not used by hone (hone tiles its network at a fixed 320 px); send 0 or omit it") }
+            guard tileSize == 0 else { throw bad("tile.size is not used by hone (hone tiles its network itself: 320 px for the compact net, the DRCT tile plan for drct); send 0 or omit it") }
         }
         guard ["png", "tiff16", "jpeg", "heic", "jp2"].contains(format) else {
             throw bad("format '\(format)' is not png, tiff16, jpeg, heic or jp2")
@@ -216,7 +244,7 @@ public extension ModelRequest {
             throw bad("tile.size must be 0 or greater than the tile overlap (\(tileOverlap)); got \(tileSize)")
         }
         var paths: [(String, String)] = [("input", input), ("output", output)]
-        for (n, v) in weights.required(for: model) {
+        for (n, v) in weights.required(for: model, honeNet: hone?.net) {
             guard let v else { throw bad("weights.\(n) is required for \(model)") }
             paths.append(("weights.\(n)", v))
         }
@@ -258,9 +286,11 @@ public extension ModelRequest {
         case "drct":
             return try DRCTImageRunner.tilePlan(outW: rect.w * 4, outH: rect.h * 4, tileSize: tileSize)
         case "hone":
-            return HoneImageRunner.tilePlan(srcW: rect.w, srcH: rect.h)
+            return try HoneImageRunner.tilePlan(srcW: rect.w, srcH: rect.h, net: hone?.net)
         case "anime":
             return AnimeImageRunner.tilePlan(request: self, srcW: rect.w, srcH: rect.h)
+        case "photo":
+            return PhotoImageRunner.tilePlan(request: self, srcW: rect.w, srcH: rect.h)
         case "vosr":
             return try VOSRImageRunner.tilePlan(outW: rect.w * scale, outH: rect.h * scale, tileSize: tileSize)
         default:
@@ -294,6 +324,7 @@ public struct EngineRequest: Codable, Sendable, Equatable {
     public typealias Weights = ModelRequest.Weights
     public typealias Hone = ModelRequest.Hone
     public typealias Anime = ModelRequest.Anime
+    public typealias Photo = ModelRequest.Photo
     public typealias Region = ModelRequest.Region
     public typealias TileSpec = ModelRequest.TileSpec
 
@@ -307,14 +338,15 @@ public struct EngineRequest: Codable, Sendable, Equatable {
         public var tile: TileSpec?
         public var hone: Hone?
         public var anime: Anime?
+        public var photo: Photo?
         public var weights: Weights
         /// 0...1, default 1 (the stage's output only). Absent or 1 on stage 1.
         public var mix: Double?
 
         public init(model: String, variant: String? = nil, scale: Int, seed: UInt64? = nil, colourFix: Bool? = nil,
-                    tile: TileSpec? = nil, hone: Hone? = nil, anime: Anime? = nil, weights: Weights, mix: Double? = nil) {
+                    tile: TileSpec? = nil, hone: Hone? = nil, anime: Anime? = nil, photo: Photo? = nil, weights: Weights, mix: Double? = nil) {
             self.model = model; self.variant = variant; self.scale = scale; self.seed = seed; self.colourFix = colourFix
-            self.tile = tile; self.hone = hone; self.anime = anime; self.weights = weights; self.mix = mix
+            self.tile = tile; self.hone = hone; self.anime = anime; self.photo = photo; self.weights = weights; self.mix = mix
         }
         public var resolvedMix: Double { mix ?? 1 }
         /// The seed `done.seeds` reports: only seedvr2 and vosr use one.
@@ -345,7 +377,7 @@ public struct EngineRequest: Codable, Sendable, Equatable {
     private func flatRequest(for s: Stage, region: Region? = nil) -> ModelRequest {
         ModelRequest(model: s.model, variant: s.variant, input: input, output: output, format: format, quality: quality,
                      scale: s.scale, seed: s.seed, colourFix: s.colourFix, region: region, tile: s.tile,
-                     weights: s.weights, hone: s.hone, anime: s.anime)
+                     weights: s.weights, hone: s.hone, anime: s.anime, photo: s.photo)
     }
 
     /// The flat request the runner of stage `index` (0-based) takes. Only stage 1 carries the region.

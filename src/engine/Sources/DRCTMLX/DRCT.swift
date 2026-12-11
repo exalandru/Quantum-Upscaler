@@ -24,13 +24,11 @@ struct LayerNormW {
     func callAsFunction(_ x: MLXArray) -> MLXArray { MLXFast.layerNorm(x, weight: w, bias: b, eps: eps) }
 }
 
-/// Swin block on [1,H,W,C] maps (the reference works on [1,HW,C] tokens; same math).
+/// Swin block on [1,H,W,C] maps (the reference works on [1,HW,C] tokens; same math). The window attention is `SwinWindowAttention`.
 final class SwinBlock {
     let dim: Int, heads: Int, shift: Int, ws: Int
     let norm1: LayerNormW, norm2: LayerNormW
-    let qkv: Linear, proj: Linear, fc1: Linear, fc2: Linear
-    let relBias: MLXArray   // [1, heads, N, N]
-    let scale: Float
+    let attn: SwinWindowAttention, fc1: Linear, fc2: Linear
 
     init(prefix p: String, dim: Int, heads: Int, shift: Int, mlpHidden: Int, cfg: DRCTConfig,
          ws store: DRCTWeights, dtype: DType) throws {
@@ -41,10 +39,10 @@ final class SwinBlock {
                            b: cast(try store.take("\(p).norm1.bias", shape: [dim])), eps: cfg.lnEps)
         norm2 = LayerNormW(w: cast(try store.take("\(p).norm2.weight", shape: [dim])),
                            b: cast(try store.take("\(p).norm2.bias", shape: [dim])), eps: cfg.lnEps)
-        qkv = Linear(wT: cast(try store.take("\(p).attn.qkv.weight", shape: [3 * dim, dim])).T,
-                     b: cast(try store.take("\(p).attn.qkv.bias", shape: [3 * dim])))
-        proj = Linear(wT: cast(try store.take("\(p).attn.proj.weight", shape: [dim, dim])).T,
-                      b: cast(try store.take("\(p).attn.proj.bias", shape: [dim])))
+        let qkv = Linear(wT: cast(try store.take("\(p).attn.qkv.weight", shape: [3 * dim, dim])).T,
+                         b: cast(try store.take("\(p).attn.qkv.bias", shape: [3 * dim])))
+        let proj = Linear(wT: cast(try store.take("\(p).attn.proj.weight", shape: [dim, dim])).T,
+                          b: cast(try store.take("\(p).attn.proj.bias", shape: [dim])))
         fc1 = Linear(wT: cast(try store.take("\(p).mlp.fc1.weight", shape: [mlpHidden, dim])).T,
                      b: cast(try store.take("\(p).mlp.fc1.bias", shape: [mlpHidden])))
         fc2 = Linear(wT: cast(try store.take("\(p).mlp.fc2.weight", shape: [dim, mlpHidden])).T,
@@ -57,9 +55,7 @@ final class SwinBlock {
         guard index.asType(.int32).asArray(Int32.self) == expected else {
             throw DRCTWeightError.inconsistent("\(p).attn.relative_position_index differs from the reference construction")
         }
-        let bias = table[index.asType(.int32).reshaped(-1)].reshaped(n, n, heads).transposed(2, 0, 1)
-        relBias = cast(bias).expandedDimensions(axis: 0)
-        scale = Float(pow(Double(dim / heads), -0.5))
+        attn = SwinWindowAttention(qkv: qkv, proj: proj, table: table, index: index, heads: heads, ws: cfg.windowSize, dim: dim, dtype: dtype)
         if shift > 0 {
             // Stored mask belongs to img_size x img_size; it must equal the reference construction.
             let m = try store.take("\(p).attn_mask", shape: [(cfg.imgSize / cfg.windowSize) * (cfg.imgSize / cfg.windowSize), n, n])
@@ -72,21 +68,7 @@ final class SwinBlock {
 
     /// x: [1,H,W,C]; mask: [nW,1,N,N] (shifted blocks only).
     func callAsFunction(_ x: MLXArray, mask: MLXArray?) -> MLXArray {
-        let (b, h, w, c) = (x.dim(0), x.dim(1), x.dim(2), x.dim(3))
-        var y = norm1(x)
-        if shift > 0 { y = roll(roll(y, shift: -shift, axis: 1), shift: -shift, axis: 2) }
-        // window_partition -> [nW*B, N, C]
-        let nh = h / ws, nw = w / ws, n = ws * ws
-        var win = y.reshaped(b, nh, ws, nw, ws, c).transposed(0, 1, 3, 2, 4, 5).reshaped(b * nh * nw, n, c)
-        let bw = win.dim(0)
-        let q3 = qkv(win).reshaped(bw, n, 3, heads, c / heads).transposed(2, 0, 3, 1, 4)  // [3,B_,heads,N,hd]
-        var attnBias = relBias
-        if let m = mask { attnBias = relBias + m }  // [nW,heads,N,N]
-        let o = MLXFast.scaledDotProductAttention(queries: q3[0], keys: q3[1], values: q3[2], scale: scale, mask: .array(attnBias))
-        win = proj(o.transposed(0, 2, 1, 3).reshaped(bw, n, c))
-        // window_reverse
-        y = win.reshaped(b, nh, nw, ws, ws, c).transposed(0, 1, 3, 2, 4, 5).reshaped(b, h, w, c)
-        if shift > 0 { y = roll(roll(y, shift: shift, axis: 1), shift: shift, axis: 2) }
+        let y = attn(norm1(x), shift: shift, mask: mask)
         let r = x + y
         return r + fc2(gelu(fc1(norm2(r))))
     }

@@ -33,7 +33,9 @@ public final class HoneServerRunner: ImageRunning, @unchecked Sendable {
     public let runner = HoneImageRunner()
     public init() {}
     public var isLoaded: Bool { runner.isLoaded }
-    public func componentsToLoad(for r: ModelRequest) -> [String] { runner.isLoaded ? [] : ["model", "wdn"] }
+    public func componentsToLoad(for r: ModelRequest) -> [String] {
+        runner.isLoaded ? [] : (r.hone?.net == "drct" ? ["model"] : ["model", "wdn"])
+    }
     public func render(_ r: ModelRequest, input: StageImage, cancel: CancelToken,
                        progress: @escaping @Sendable (RunProgress) throws -> Void) throws -> StageRender {
         try runner.render(r, input: input, cancel: cancel, progress: progress)
@@ -45,6 +47,19 @@ public final class HoneServerRunner: ImageRunning, @unchecked Sendable {
 public final class AnimeServerRunner: ImageRunning, @unchecked Sendable {
     public let runner = AnimeImageRunner()
     public init() {}
+    public var isLoaded: Bool { runner.isLoaded }
+    public func componentsToLoad(for r: ModelRequest) -> [String] { runner.isLoaded ? [] : ["model"] }
+    public func render(_ r: ModelRequest, input: StageImage, cancel: CancelToken,
+                       progress: @escaping @Sendable (RunProgress) throws -> Void) throws -> StageRender {
+        try runner.render(r, input: input, cancel: cancel, progress: progress)
+    }
+    public func unload() { runner.unload() }
+}
+
+/// `ImageRunning` for the photo transformer upscalers (still picture).
+public final class PhotoServerRunner: ImageRunning, @unchecked Sendable {
+    public let runner: PhotoImageRunner
+    public init(runner: PhotoImageRunner = PhotoImageRunner()) { self.runner = runner }
     public var isLoaded: Bool { runner.isLoaded }
     public func componentsToLoad(for r: ModelRequest) -> [String] { runner.isLoaded ? [] : ["model"] }
     public func render(_ r: ModelRequest, input: StageImage, cancel: CancelToken,
@@ -68,7 +83,8 @@ public final class ModelRouter: ImageRunning, @unchecked Sendable {
                             "drct": DRCTServerRunner(),
                             "vosr": VOSRServerRunner(),
                             "hone": HoneServerRunner(),
-                            "anime": AnimeServerRunner()])
+                            "anime": AnimeServerRunner(),
+                            "photo": PhotoServerRunner()])
     }
 
     public var isLoaded: Bool { runners.values.contains { $0.isLoaded } }
