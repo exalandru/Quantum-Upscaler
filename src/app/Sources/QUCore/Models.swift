@@ -46,11 +46,12 @@ public struct ShotInfo: Codable, Equatable, Sendable {
 // MARK: - Stage parameters
 
 public enum StageKind: String, Codable, Sendable, CaseIterable {
-    case seedvr2, hone, ltx
+    case seedvr2, hone, ltx, anime
     public var title: String {
         switch self {
         case .seedvr2: "SeedVR2"
         case .hone: "Hone 1.0"
+        case .anime: "Anime upscaler"
         case .ltx: "LTX-2.5 Pixel Upscaler"
         }
     }
@@ -259,12 +260,14 @@ public struct Stage: Codable, Equatable, Identifiable, Sendable {
     public var seedvr2: SeedVR2Params
     public var hone: HoneParams
     public var ltx: LTXParams
+    public var anime: AnimeVideoParams
 
-    public init(id: UUID = UUID(), kind: StageKind, enabled: Bool = true, seedvr2: SeedVR2Params = .init(), hone: HoneParams = .init(), ltx: LTXParams = .init()) {
+    public init(id: UUID = UUID(), kind: StageKind, enabled: Bool = true, seedvr2: SeedVR2Params = .init(), hone: HoneParams = .init(), ltx: LTXParams = .init(),
+                anime: AnimeVideoParams = .init()) {
         self.id = id; self.kind = kind; self.enabled = enabled; self.seedvr2 = seedvr2; self.hone = hone
-        self.ltx = ltx
+        self.ltx = ltx; self.anime = anime
     }
-    enum CodingKeys: String, CodingKey { case id, kind, enabled, seedvr2, hone, ltx }
+    enum CodingKeys: String, CodingKey { case id, kind, enabled, seedvr2, hone, ltx, anime }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         id = try c.decode(UUID.self, forKey: .id); kind = try c.decode(StageKind.self, forKey: .kind)
@@ -272,6 +275,7 @@ public struct Stage: Codable, Equatable, Identifiable, Sendable {
         seedvr2 = try c.decodeIfPresent(SeedVR2Params.self, forKey: .seedvr2) ?? .init()
         hone = try c.decodeIfPresent(HoneParams.self, forKey: .hone) ?? .init()
         ltx = try c.decodeIfPresent(LTXParams.self, forKey: .ltx) ?? .init()
+        anime = try c.decodeIfPresent(AnimeVideoParams.self, forKey: .anime) ?? .init()
     }
     public func encode(to e: Encoder) throws {
         var c = e.container(keyedBy: CodingKeys.self)
@@ -279,13 +283,17 @@ public struct Stage: Codable, Equatable, Identifiable, Sendable {
         try c.encode(seedvr2, forKey: .seedvr2); try c.encode(hone, forKey: .hone)
         // The LTX key is written only when it matters, so a saved SeedVR2 / Hone stage is byte-identical to the old format.
         if kind == .ltx || ltx != .init() { try c.encode(ltx, forKey: .ltx) }
+        // Same for the anime key: only an anime stage writes it.
+        if kind == .anime { try c.encode(anime, forKey: .anime) }
     }
     public static func seedvr2(_ p: SeedVR2Params = .init()) -> Stage { Stage(kind: .seedvr2, seedvr2: p) }
     public static func hone(_ p: HoneParams = .init()) -> Stage { Stage(kind: .hone, hone: p) }
+    public static func anime(_ p: AnimeVideoParams = .init()) -> Stage { Stage(kind: .anime, anime: p) }
 
     /// Parameters in the shape the engine's stage_job.json wants. `seed` is the seed resolved for this run (Auto -> random),
     /// `batchOverride` forces a batch size (single-frame previews use 1).
-    public func engineParams(seed: Int? = nil, batchOverride: Int? = nil) -> [String: Any] {
+    /// `input` is the stage's input size (the anime stage turns its target into the engine's `WxH`).
+    public func engineParams(seed: Int? = nil, batchOverride: Int? = nil, input: Size? = nil) -> [String: Any] {
         switch kind {
         case .seedvr2:
             return ["model": seedvr2.model.rawValue, "output": seedvr2.output.spec, "softness": seedvr2.softness,
@@ -296,6 +304,8 @@ public struct Stage: Codable, Equatable, Identifiable, Sendable {
             return ["mode": hone.mode.rawValue, "scale": hone.scale.spec, "noise": hone.noise, "details": hone.details,
                     "sharpen": hone.sharpen, "grain": hone.grain, "grain_size": hone.grainSize, "recover": hone.recover,
                     "stabilise": hone.stabilise, "stab_band": "fine", "stab_radius": 4, "seed": 42]
+        case .anime:
+            return anime.engineParams(input: input)
         case .ltx:
             return ["seed": seed ?? ltx.seed, "batch": batchOverride.map(String.init) ?? ltx.batch.spec]
         }

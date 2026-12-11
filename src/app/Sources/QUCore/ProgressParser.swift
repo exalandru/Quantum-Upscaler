@@ -65,11 +65,12 @@ public enum ProgressParser {
 
     /// Weighted share of the stage a phase occupies, from measured SeedVR2 timings (encode 22 %, DiT 23 %, decode 54 %).
     static let seedWeights: [(String, Double)] = [("download", 0), ("decode", 0.01), ("vae_encode", 0.21), ("dit", 0.22), ("vae_decode", 0.46), ("encode", 0.02), ("stabilise", 0.08), ("stab_encode", 0)]
+    static let animeWeights: [(String, Double)] = [("download", 0), ("enhance", 0.97), ("encode", 0.03)]
     static let honeWeights: [(String, Double)] = [("download", 0), ("analyze", 0.03), ("enhance", 0.95), ("encode", 0.02)]
 
     /// Fraction 0..1 of a whole stage given the current phase progress.
     public static func stageFraction(kind: StageKind, phase: String, done: Int, total: Int) -> Double {
-        let weights = kind == .seedvr2 ? seedWeights : honeWeights
+        let weights = kind == .seedvr2 ? seedWeights : kind == .anime ? animeWeights : honeWeights
         var acc = 0.0
         for (name, w) in weights {
             if name == phase { return min(1, acc + w * (total > 0 ? Double(done) / Double(total) : 0)) }

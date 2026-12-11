@@ -35,6 +35,8 @@ public enum Resolution {
         case .seedvr2: return seedvr2Output(input, shortOut: seedvr2ShortOut(stage.seedvr2.output, input: input))
         case .hone:
             return honeTarget(input: input, scale: stage.hone.scale)
+        case .anime:
+            return honeTarget(input: input, scale: stage.anime.scale)
         case .ltx:
             return Size(input.w * 2, input.h * 2)
         }

@@ -7,6 +7,20 @@
     { "modelId": "seedvr2-7b", "minRelease": 2, "defaultVariant": "q8", "optional": true, "section": "SeedVR2", "sectionHint": "install the ones your presets use", "role": "no sharpening fine-tune" },
     { "modelId": "seedvr2-7b-sharp", "minRelease": 2, "defaultVariant": "q8", "optional": true, "section": "SeedVR2", "sectionHint": "install the ones your presets use", "role": "Detail presets" },
     { "modelId": "vosr-2.0", "minRelease": 2, "defaultVariant": "native", "optional": true, "section": "Image models", "role": "Generative ×1 ×2 ×4 — fine structures and text" },
-    { "modelId": "drct-l-4x-nomos2", "minRelease": 2, "defaultVariant": "native", "optional": true, "section": "Image models", "role": "Faithful ×2 ×4 — invents nothing" }
+    { "modelId": "drct-l-4x-nomos2", "minRelease": 2, "defaultVariant": "native", "optional": true, "section": "Image models", "role": "Faithful ×2 ×4 — invents nothing" },
+    { "modelId": "realesrgan-x4plus", "minRelease": 1, "defaultVariant": "native", "optional": true, "section": "Image models", "role": "Photo ×2 ×4 — smooth, denoised look" },
+    { "modelId": "drct-l-realwebphoto-v4", "minRelease": 1, "defaultVariant": "native", "optional": true, "section": "Image models", "role": "Photo ×2 ×4 — real-world photos (also Hone Fine)" },
+    { "modelId": "dat2-realwebphoto-v4", "minRelease": 1, "defaultVariant": "native", "optional": true, "section": "Image models", "role": "Photo ×2 ×4 — DAT-2, faster than DRCT" },
+    { "modelId": "hat-l-nomos8k-otf", "minRelease": 1, "defaultVariant": "native", "optional": true, "section": "Image models", "role": "Photo ×2 ×4 — HAT-L, sharpest, slowest" },
+    { "modelId": "swinir-l-real-gan-x4", "minRelease": 1, "defaultVariant": "native", "optional": true, "section": "Image models", "role": "Photo ×2 ×4 — SwinIR-L, smooth, strong denoise" },
+    { "modelId": "realesr-animevideov3", "minRelease": 1, "defaultVariant": "native", "optional": true, "section": "Anime models", "role": "Anime Video v3 — clean, flat colours, very fast (images and video)" },
+    { "modelId": "real-cugan", "minRelease": 1, "defaultVariant": "native", "optional": true, "section": "Anime models", "role": "Real-CUGAN ×2 ×3 ×4, five denoise levels (images and video)" },
+    { "modelId": "hfa2k", "minRelease": 1, "defaultVariant": "native", "optional": true, "section": "Anime models", "role": "HFA2k Full and Compact — painted look" },
+    { "modelId": "realesrgan-x4plus-anime-6b", "minRelease": 1, "defaultVariant": "native", "optional": true, "section": "Anime models", "role": "Real-ESRGAN anime 6B — soft and clean (stills)" },
+    { "modelId": "animejanai-hd-v3", "minRelease": 1, "defaultVariant": "native", "optional": true, "section": "Anime · community", "sectionHint": "non-commercial licences, shown before the download", "role": "AnimeJaNai HD V3 Compact and UltraCompact — CC-BY-NC-SA-4.0" },
+    { "modelId": "animesharp-4x", "minRelease": 1, "defaultVariant": "native", "optional": true, "section": "Anime · community", "sectionHint": "non-commercial licences, shown before the download", "role": "4x-AnimeSharp — CC-BY-NC-SA-4.0 (stills)" },
+    { "modelId": "illustrationjanai-v1-4x", "minRelease": 1, "defaultVariant": "native", "optional": true, "section": "Anime · community", "sectionHint": "non-commercial licences, shown before the download", "role": "4x-IllustrationJaNai — CC-BY-NC-SA-4.0 (stills)" },
+    { "modelId": "aniscale-2-compact", "minRelease": 1, "defaultVariant": "native", "optional": true, "section": "Anime · community", "sectionHint": "non-commercial licences, shown before the download", "role": "AniScale 2 Compact — CC-BY-NC-4.0" },
+    { "modelId": "ani4kv2-compact", "minRelease": 1, "defaultVariant": "native", "optional": true, "section": "Anime · community", "sectionHint": "non-commercial licences, shown before the download", "role": "Ani4K v2 Compact — CC-BY-NC-4.0" }
   ]
 }

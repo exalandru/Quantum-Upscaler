@@ -42,6 +42,10 @@ struct ImageInspectorView: View {
             }
         }
         .onExitCommand { img.modelMenu = nil }
+        // A model installed from the Models sheet while the preview said "not installed": render it now.
+        .onChange(of: img.installed) { _, _ in
+            if case .notInstalled = img.previewState { img.schedulePreview() }
+        }
     }
 
     // MARK: preset + source
@@ -155,35 +159,54 @@ struct ImageInspectorView: View {
 
     // MARK: model menu (stage model buttons and + Add stage)
 
-    var modelMenuHeight: CGFloat { CGFloat(ImageModel.menuOrder.count) * 49 + 12 }
+    /// The menu is at most 560 high (a scroll view beyond that, as in the mockup): 49 per model, 26 per section header.
+    var modelMenuHeight: CGFloat {
+        min(560, CGFloat(ImageModel.menuOrder.count) * 49 + CGFloat(ImageModel.Group.allCases.count) * 26 + 12)
+    }
 
     func modelMenu(for target: ImageSession.ModelMenuTarget) -> some View {
         var current: ImageModel?
         if case .stage(let i) = target { current = img.settings.stage(at: i)?.model }
-        return VStack(spacing: 0) {
-            ForEach(ImageModel.menuOrder, id: \.self) { k in
-                Button {
-                    switch target { case .stage(let i): img.setModel(k, at: i); case .add: img.addStage(k) }
-                } label: {
-                    HStack(alignment: .top, spacing: 10) {
-                        ModelDot(color: Color(hex: k.colourHex)).padding(.top, 6)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(k.menuName).font(Theme.fontSM(.semibold)).foregroundStyle(Theme.text).cssLine(13)
-                            Text(k.subtitle).font(Theme.fontXS()).foregroundStyle(Theme.muted).lineLimit(1).minimumScaleFactor(0.9).cssLine(12)
-                        }
-                        Spacer(minLength: 0)
+        return ScrollView {
+            VStack(spacing: 0) {
+                ForEach(Array(ImageModel.menuSections.enumerated()), id: \.offset) { n, section in
+                    VStack(alignment: .leading, spacing: 0) {
+                        if n > 0 { Rectangle().fill(Theme.line).frame(height: 1).padding(.top, 4) }
+                        Text(section.group.rawValue.uppercased()).font(Theme.fontXS()).tracking(0.7).foregroundStyle(Theme.faint)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 10).padding(.top, n > 0 ? 9 : 8).padding(.bottom, 3)
                     }
-                    .padding(.horizontal, 10).padding(.vertical, 9)
-                    .overlay(alignment: .topTrailing) {
-                        if k == current { Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.accent).padding(.top, 12).padding(.trailing, 12) }
-                    }
-                    .contentShape(Rectangle())
-                }.buttonStyle(.plain)
+                    ForEach(section.models, id: \.self) { k in modelMenuItem(k, current: current, target: target) }
+                }
             }
+            .padding(6)
         }
-        .padding(6)
+        .frame(maxHeight: 560).fixedSize(horizontal: false, vertical: true)
         .background(RoundedRectangle(cornerRadius: Theme.radiusLg).fill(Theme.raised).shadow(color: .black.opacity(0.6), radius: 12, y: 8))
         .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).stroke(Theme.line, lineWidth: 1))
+    }
+
+    func modelMenuItem(_ k: ImageModel, current: ImageModel?, target: ImageSession.ModelMenuTarget) -> some View {
+        Button {
+            switch target { case .stage(let i): img.setModel(k, at: i); case .add: img.addStage(k) }
+        } label: {
+            HStack(alignment: .top, spacing: 10) {
+                ModelDot(color: Color(hex: k.colourHex)).padding(.top, 6)
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 6) {
+                        Text(k.menuName).font(Theme.fontSM(.semibold)).foregroundStyle(Theme.text).cssLine(13)
+                        if k == .community { Tag(text: "NC", style: .down) }
+                    }
+                    Text(k.subtitle).font(Theme.fontXS()).foregroundStyle(Theme.muted).lineLimit(1).minimumScaleFactor(0.9).cssLine(12)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10).padding(.vertical, 9)
+            .overlay(alignment: .topTrailing) {
+                if k == current { Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.accent).padding(.top, 12).padding(.trailing, 12) }
+            }
+            .contentShape(Rectangle())
+        }.buttonStyle(.plain)
     }
 
     // MARK: output box
@@ -372,14 +395,19 @@ struct ImageStageCard: View {
                 HStack(spacing: 8) { Image(systemName: "arrow.down.circle").font(.system(size: 13, weight: .medium)); Text("Install \(ImageUIRules.installName(s))…") }
             }.buttonStyle(QUButtonStyle())
         }
-        if s.model == .hone {
-            FormRow(label: "Settings") {
-                SegmentedPill(options: HoneMode.allCases, label: { $0.label }, selection: bind(\.hone.mode), stretch: true)
-            }
-        }
         if s.model == .seedvr2 {
             FormRow(label: "Variant") {
                 SegmentedPill(options: SeedModel.allCases, label: { $0.label }, selection: bind(\.seedModel), stretch: true)
+            }
+        }
+        weightsRows(s)
+        if s.model == .hone {
+            FormRow(label: "Network") {
+                SegmentedPill(options: HoneNet.allCases, label: { $0.label }, selection: bind(\.honeNet), fontSize: 12, hPad: 6, stretch: true)
+            }
+            Hint(text: s.honeNet.hint).padding(.leading, 82).cssLine(12)
+            FormRow(label: "Settings") {
+                SegmentedPill(options: HoneMode.allCases, label: { $0.label }, selection: bind(\.hone.mode), stretch: true)
             }
         }
         FormRow(label: "Scale") {
@@ -388,9 +416,44 @@ struct ImageStageCard: View {
                           isEnabled: { sc in opts.first { $0.scale == sc }?.enabled ?? true }, help: { sc in opts.first { $0.scale == sc }?.help })
         }
         if index > 0 { mix }
-        Tag(text: s.model.isGenerative ? "Generative — may alter faces" : "Deterministic", style: s.model.isGenerative ? .warn : .live)
+        FlowTags {
+            ForEach(Array(ImageUIRules.tags(for: s).enumerated()), id: \.offset) { _, t in
+                Tag(text: t.text, style: t.style == .warn ? .warn : t.style == .live ? .live : t.style == .nonCommercial ? .down : .plain)
+            }
+        }
         if s.model == .hone { honeBody }
         if s.model.isGenerative { advanced }
+    }
+
+    /// The weights / model / denoise rows of the converted nets: DRCT-L weights, Real-CUGAN denoise, HFA2k weights, the Community model.
+    @ViewBuilder func weightsRows(_ s: ImageStageSettings) -> some View {
+        switch s.model {
+        case .drct:
+            weightsSelect("Weights", title: s.drctWeights.label, options: DRCTWeights.allCases,
+                          label: { $0.label + " — " + $0.hint }, set: { w in img.updateStage(index) { $0.drctWeights = w } })
+        case .hfa2k:
+            weightsSelect("Weights", title: s.hfa2k.label, options: HFA2kWeights.allCases,
+                          label: { $0.label + " — " + $0.hint }, set: { w in img.updateStage(index) { $0.hfa2k = w } })
+        case .community:
+            weightsSelect("Model", title: s.community.label, options: CommunityModel.allCases,
+                          label: { $0.label + " — " + $0.hint }, set: { w in img.updateStage(index) { $0.community = w } })
+        case .cugan:
+            let opts = ImageUIRules.denoiseOptions(scale: s.validScale)
+            FormRow(label: "Denoise") {
+                SegmentedPill(options: CuganDenoise.allCases, label: { $0.label }, selection: Binding(get: { s.cuganDenoise.clamped(forScale: s.validScale) }, set: { v in img.updateStage(index) { $0.cuganDenoise = v } }),
+                              fontSize: 12, hPad: 5, stretch: true, isEnabled: { l in opts.first { $0.level == l }?.enabled ?? true }, help: { l in opts.first { $0.level == l }?.help })
+            }
+        default:
+            EmptyView()
+        }
+    }
+
+    func weightsSelect<T: Hashable>(_ label: String, title: String, options: [T], label item: @escaping (T) -> String, set: @escaping (T) -> Void) -> some View {
+        FormRow(label: label) {
+            SelectMenu(title: title, fill: true) {
+                ForEach(options, id: \.self) { o in Button(item(o)) { set(o) } }
+            }
+        }
     }
 
     /// Mix (stages 2+): 0–100 %, default 100, with the hint line under the slider.
@@ -404,7 +467,7 @@ struct ImageStageCard: View {
     }
 
     @ViewBuilder var honeBody: some View {
-        HoneSliders(params: bind(\.hone), estimates: img.current.flatMap { img.honeEstimates[$0.id]?[index] })
+        HoneSliders(params: bind(\.hone), estimates: img.current.flatMap { img.honeEstimates[$0.id]?[index] }, noiseEnabled: stage.honeNet.usesNoise)
         if stage.hone.mode == .auto {
             Hint(text: "Auto reads the picture and sets these; Relative offsets them, Manual frees them.").lineSpacing(2)
         }

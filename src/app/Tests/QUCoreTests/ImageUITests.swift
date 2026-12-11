@@ -32,9 +32,9 @@ final class ImageUITests: XCTestCase {
     }
 
     func testModelLook() {
-        XCTAssertEqual(ImageModel.menuOrder, [.seedvr2, .vosr, .drct, .hone])
+        XCTAssertEqual(ImageModel.menuOrder, [.seedvr2, .vosr, .drct, .dat, .hat, .swinir, .x4plus, .cugan, .animeVideo, .hfa2k, .anime6b, .community, .hone])
         XCTAssertEqual(ImageModel.hone.colourHex, 0x5eb8ff)
-        XCTAssertEqual(ImageModel.hone.subtitle, "Fast clean upscale — denoise, sharpen, grain")
+        XCTAssertEqual(ImageModel.hone.subtitle, "Clean upscale — denoise, details, sharpen, grain")
         XCTAssertTrue(ImageModel.vosr.isGenerative); XCTAssertFalse(ImageModel.drct.isGenerative); XCTAssertFalse(ImageModel.hone.isGenerative)
     }
 
@@ -50,7 +50,7 @@ final class ImageUITests: XCTestCase {
         let key = ModelKey(StoreModels.vosr, .native)
         let inst = InstalledModels(installed: [], catalogueBytes: [key: 3_490_000_000])
         XCTAssertEqual(ImageUIRules.notInstalledMessage(ImageStageSettings(model: .vosr), installed: inst), "VOSR 2.0 is not installed (3.49 GB from the model store).")
-        XCTAssertEqual(ImageUIRules.notInstalledMessage(ImageStageSettings(model: .drct), installed: InstalledModels()), "Nomos2 DRCT-L is not installed.")
+        XCTAssertEqual(ImageUIRules.notInstalledMessage(ImageStageSettings(model: .drct), installed: InstalledModels()), "DRCT-L Nomos2 is not installed.")
         XCTAssertNil(ImageUIRules.notInstalledMessage(ImageStageSettings(model: .vosr), installed: InstalledModels(installed: [key])))
         XCTAssertEqual(ImageUIRules.requestedNeed(ImageStageSettings(model: .seedvr2, seedModel: .b7)), .seedvr2(.b7, .q8))
     }

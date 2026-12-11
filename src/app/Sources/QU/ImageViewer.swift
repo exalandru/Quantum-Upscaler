@@ -24,7 +24,7 @@ struct ImageViewerBar: View {
         HStack(spacing: Theme.s2) {
             SegmentedPill(options: ViewerMode.allCases, label: { $0.rawValue }, selection: Bindable(img).viewMode)
             picker(prefix: "A", side: img.sideA) { img.sideA = $0 }
-            Text("vs").font(Theme.fontMD()).foregroundStyle(Theme.faint)
+            Text("vs").font(Theme.fontMD()).foregroundStyle(Theme.faint).fixedSize()
             picker(prefix: "B", side: img.sideB) { img.sideB = $0 }
             Spacer(minLength: 0)
             HStack(spacing: 8) {

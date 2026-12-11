@@ -542,26 +542,23 @@ final class ImageCoreTests: XCTestCase {
     }
 
     func testImagePresetsBuiltInsUserFilesAndVideoLoaderIsolation() throws {
-        XCTAssertEqual(ImagePresets.builtIns.map(\.name), ["Faithful ×4", "Generative ×2", "VOSR ×4", "Clean + texture"])
-        XCTAssertEqual(ImagePresets.builtIns[0].settings.stages[0].model, .drct); XCTAssertEqual(ImagePresets.builtIns[0].settings.stages[0].scale, 4)
-        XCTAssertEqual(ImagePresets.builtIns[1].settings.stages[0].seedModel, .b3); XCTAssertEqual(ImagePresets.builtIns[1].settings.stages[0].precision, .q8)
-        XCTAssertEqual(ImagePresets.builtIns[2].settings.stages[0].model, .vosr)
-        let ct = ImagePresets.builtIns[3].settings.stages
+        XCTAssertEqual(ImagePresets.builtIns.map(\.name), ["Fast (Hone Compact)", "Balanced (Hone Fine)", "Detail (VOSR → SeedVR2)", "Anime clean (Real-CUGAN)", "Anime painted (HFA2k)"])
+        let ct = ImagePresets.builtIns[2].settings.stages
         XCTAssertEqual(ct.map(\.model), [.vosr, .seedvr2]); XCTAssertEqual(ct.map(\.scale), [4, 1])
         XCTAssertEqual(ct[1].seedModel, .b3); XCTAssertEqual(ct[1].mix, 0.6); XCTAssertEqual(ct[0].mix, 1)
         XCTAssertTrue(ImagePresets.builtIns.allSatisfy { $0.builtIn && $0.settings.format == .png })
         let dir = paths.imagePresetsDir
         var s = ImageJobSettings(model: .hone, scale: 4, format: .jpeg, quality: 0.6); s.stages[0].hone.mode = .manual; s.stages[0].hone.grain = 0.05
         try ImagePresets.saveUser(ImagePreset(name: "My Hone/4", settings: s), to: dir)
-        XCTAssertEqual(ImagePresets.all(userDir: dir).map(\.name), ["Faithful ×4", "Generative ×2", "VOSR ×4", "Clean + texture", "My Hone/4"])
+        XCTAssertEqual(ImagePresets.all(userDir: dir).map(\.name), ImagePresets.builtIns.map(\.name) + ["My Hone/4"])
         XCTAssertEqual(ImagePresets.all(userDir: dir).last?.settings, s)
         XCTAssertFalse(ImagePresets.all(userDir: dir).last!.builtIn)
-        XCTAssertThrowsError(try ImagePresets.saveUser(ImagePreset(name: "VOSR ×4", settings: s), to: dir))
-        XCTAssertThrowsError(try ImagePresets.delete("Faithful ×4", from: dir))
+        XCTAssertThrowsError(try ImagePresets.saveUser(ImagePreset(name: "Fast (Hone Compact)", settings: s), to: dir))
+        XCTAssertThrowsError(try ImagePresets.delete("Anime painted (HFA2k)", from: dir))
         XCTAssertThrowsError(try ImagePresets.delete("nope", from: dir))
         XCTAssertTrue(Presets.loadUser(from: paths.presetsDir).isEmpty, "video presets never see the image folder")
         try ImagePresets.delete("My Hone/4", from: dir)
-        XCTAssertEqual(ImagePresets.all(userDir: dir).count, 4)
+        XCTAssertEqual(ImagePresets.all(userDir: dir).count, 5)
     }
 
     func testSettingsDecodeToleratesMissingKeys() throws {
@@ -858,7 +855,7 @@ final class ImageCoreTests: XCTestCase {
         let inst = InstalledModels(installed: [ModelKey(StoreModels.vosr, .native)])
         let s = ImageJobSettings(stages: [ImageStageSettings(model: .vosr, scale: 4), ImageStageSettings(model: .drct, scale: 2)])
         XCTAssertNil(ImageUIRules.notInstalledMessage(s.stages[0], installed: inst))
-        XCTAssertEqual(ImageUIRules.notInstalledMessage(s.stages[1], installed: inst), "Nomos2 DRCT-L is not installed.")
+        XCTAssertEqual(ImageUIRules.notInstalledMessage(s.stages[1], installed: inst), "DRCT-L Nomos2 is not installed.")
         XCTAssertFalse(ImageUIRules.isInstalled(s, installed: inst), "one missing stage: the preview waits")
         var bypass = s; bypass.stages[1].enabled = false
         XCTAssertTrue(ImageUIRules.isInstalled(bypass, installed: inst), "a bypassed stage needs nothing")

@@ -140,7 +140,7 @@ public enum RuntimeSelection {
     public static func refusal(of stage: Stage, input: Size) -> Unavailable? {
         guard stage.enabled else { return nil }
         switch stage.kind {
-        case .seedvr2, .hone: return nil
+        case .seedvr2, .hone, .anime: return nil
         case .ltx:
             let lines = Resolution.output(of: stage, input: input).h
             return lines > ltxMaxOutputLines ? .ltxOutputTooLarge(lines: lines) : .familyNotAvailable(.ltx)

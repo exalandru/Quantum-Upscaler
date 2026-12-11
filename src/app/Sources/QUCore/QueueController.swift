@@ -502,6 +502,11 @@ public final class QueueController {
                                                  textPos: paths.textPos, bits: files.bits, groupSize: files.groupSize)
                 let peak = Estimate.seedvr2PeakGB(st, input: input.size, frames: job.frameCount, model: memoryModels.model(for: eff), batchOverride: job.isPreview ? 1 : nil)
                 needGB = min(peak + memoryHeadroomGB, physicalMemoryGB * 0.9)
+            } else if st.kind == .anime {
+                let id = st.anime.netID(input: input.size)
+                let held = try await acquire([.net(id)])
+                lease = held
+                spec["params"] = Self.animeParams(st, input: input.size, weights: try held.net(id))
             } else {
                 let held = try await acquire([.hone])
                 lease = held
@@ -669,6 +674,13 @@ public final class QueueController {
     nonisolated static func honeParams(_ st: Stage, weights: URL, weightsWdn: URL) -> [String: Any] {
         var p = st.engineParams()
         if st.kind == .hone { p["weights"] = weights.path; p["weights_wdn"] = weightsWdn.path }
+        return p
+    }
+
+    /// Engine params of an anime step: the stage's own (`family`, target `scale`) plus the resolved weights file of its net.
+    nonisolated static func animeParams(_ st: Stage, input: Size, weights: URL) -> [String: Any] {
+        var p = st.engineParams(input: input)
+        p["weights"] = weights.path
         return p
     }
 

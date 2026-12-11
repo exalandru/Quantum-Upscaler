@@ -20,6 +20,7 @@ public enum ChainSummary {
             switch st.kind {
             case .seedvr2: return Part(kind: .seedvr2, text: "SeedVR2 \(st.seedvr2.model.label) \(st.seedvr2.output.label)")
             case .hone: return Part(kind: .hone, text: "Hone \(scaleLabel(st.hone.scale))")
+            case .anime: return Part(kind: .anime, text: "\(st.anime.short) \(scaleLabel(st.anime.scale))")
             case .ltx: return Part(kind: .ltx, text: "LTX ×2")
             }
         }

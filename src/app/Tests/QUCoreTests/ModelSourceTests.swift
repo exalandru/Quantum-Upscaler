@@ -15,7 +15,8 @@ final class ModelSourceTests: XCTestCase {
         let r = ModelSource.bundledRequirements()
         XCTAssertEqual(r.schema, "quantum-requirements/1")
         let byId = Dictionary(uniqueKeysWithValues: r.models.map { ($0.modelId, $0) })
-        XCTAssertEqual(Set(byId.keys), ["realesr-general-x4v3", "realesr-general-wdn-x4v3", "seedvr2-3b", "seedvr2-7b", "seedvr2-7b-sharp", "vosr-2.0", "drct-l-4x-nomos2"])
+        XCTAssertEqual(Set(byId.keys), Set(["realesr-general-x4v3", "realesr-general-wdn-x4v3", "seedvr2-3b", "seedvr2-7b", "seedvr2-7b-sharp", "vosr-2.0", "drct-l-4x-nomos2"])
+                       .union(NetCatalogue.modelIds), "the old seven plus one row per catalogue id of the converted nets")
         for id in ["vosr-2.0", "drct-l-4x-nomos2"] {
             XCTAssertEqual(byId[id]?.defaultVariant, .native, id); XCTAssertEqual(byId[id]?.optional, true, id)
             XCTAssertEqual(byId[id]?.section, "Image models", id); XCTAssertNil(byId[id]?.group, id)
@@ -31,7 +32,8 @@ final class ModelSourceTests: XCTestCase {
         XCTAssertEqual(byId["seedvr2-3b"]?.section, "SeedVR2"); XCTAssertEqual(byId["seedvr2-3b"]?.sectionHint, "install the ones your presets use")
         XCTAssertEqual(byId["seedvr2-3b"]?.role, "Balanced presets"); XCTAssertEqual(byId["seedvr2-7b"]?.role, "no sharpening fine-tune")
         XCTAssertEqual(byId["seedvr2-7b-sharp"]?.role, "Detail presets")
-        XCTAssertTrue(r.models.allSatisfy { $0.minRelease == 2 }, "minRelease = the catalogue release (2 at sequence 13)")
+        XCTAssertTrue(r.models.filter { !NetCatalogue.modelIds.contains($0.modelId) }.allSatisfy { $0.minRelease == 2 }, "minRelease = the catalogue release (2 at sequence 13); the converted nets are release 1 repos")
+        XCTAssertTrue(r.models.filter { NetCatalogue.modelIds.contains($0.modelId) }.allSatisfy { $0.minRelease == 1 })
         XCTAssertEqual(SuiteApp.qu.bundleId, bundle, "the requirement key is the bundle id (store spec §5), not \"qu\"")
     }
 
@@ -40,9 +42,13 @@ final class ModelSourceTests: XCTestCase {
         await env.source.refreshCatalogue()
         let models = env.source.models
         XCTAssertEqual(models.requirementKey, bundle)
-        XCTAssertEqual(models.sections.map(\.title), ["Needed by every job", "SeedVR2", "Image models"])
+        XCTAssertEqual(models.sections.map(\.title), ["Needed by every job", "SeedVR2", "Image models", "Anime models", "Anime · community"])
         XCTAssertEqual(models.sections[1].hint, "install the ones your presets use")
-        XCTAssertEqual(models.rows.map(\.id), ["Hone 1.0", "seedvr2-3b", "seedvr2-7b", "seedvr2-7b-sharp", "vosr-2.0", "drct-l-4x-nomos2"])
+        XCTAssertEqual(Array(models.rows.map(\.id).prefix(6)), ["Hone 1.0", "seedvr2-3b", "seedvr2-7b", "seedvr2-7b-sharp", "vosr-2.0", "drct-l-4x-nomos2"])
+        XCTAssertEqual(Set(models.rows.map(\.id).dropFirst(6)), Set(NetCatalogue.modelIds), "one row per catalogue id, no per-file rows")
+        XCTAssertEqual(models.rows.count, 6 + 14)
+        XCTAssertEqual(models.row("real-cugan")?.modelIds, ["real-cugan"])
+        XCTAssertTrue(models.rows.dropFirst(6).allSatisfy { !$0.inCatalogue && !$0.isRequired }, "the fake catalogue has none of them: listed, not downloadable, never required")
         let hone = try XCTUnwrap(models.row("Hone 1.0"))
         XCTAssertEqual(hone.modelIds, ["realesr-general-x4v3", "realesr-general-wdn-x4v3"])
         XCTAssertTrue(hone.isRequired); XCTAssertFalse(hone.canRemove, "a required row has no remove action")

@@ -1,22 +1,51 @@
 import Foundation
+import QuantumModels
 
 // Still-image jobs (M6a). Image job model, output naming and format helpers, adapted to QUCore: an image job is a `Job` whose
 // `image` field is set (so it lives in the same queue, the same job store and the same card list as a video job), not a second type.
 
-/// The image models of the `qu-engine image` protocol (the `model` field), plus Hone's still-image path.
+/// The image models of the `qu-engine image` protocol (the `model` field, see `wireModel`), plus Hone's still-image path and the converted
+/// upscalers the model menu groups as Photo / Anime / Anime · community. Raw values are what saved jobs store: the first four never change.
 public enum ImageModel: String, Codable, CaseIterable, Sendable {
     case seedvr2, vosr, drct, hone
+    case dat, hat, swinir, x4plus
+    case cugan, animeVideo, hfa2k, anime6b, community
 
-    /// Scales the model supports: SeedVR2 ×1–×4, VOSR ×1 ×2 ×4, DRCT ×2 ×4, Hone ×1 ×2 ×4.
+    /// The menu sections (Add stage and a stage's model button).
+    public enum Group: String, CaseIterable, Sendable {
+        case generative = "Generative", photo = "Photo", anime = "Anime", community = "Anime · community", finishing = "Finishing"
+    }
+    public var group: Group {
+        switch self {
+        case .seedvr2, .vosr: .generative
+        case .drct, .dat, .hat, .swinir, .x4plus: .photo
+        case .cugan, .animeVideo, .hfa2k, .anime6b: .anime
+        case .community: .community
+        case .hone: .finishing
+        }
+    }
+    public var isAnime: Bool { group == .anime || group == .community }
+
+    /// The `model` field of the protocol: the converted anime nets all run as `anime`, DAT / HAT / SwinIR as `photo`.
+    public var wireModel: String {
+        switch self {
+        case .seedvr2, .vosr, .drct, .hone: rawValue
+        case .dat, .hat, .swinir: "photo"
+        case .x4plus, .cugan, .animeVideo, .hfa2k, .anime6b, .community: "anime"
+        }
+    }
+
+    /// Scales the model offers: SeedVR2 ×1–×4, VOSR ×1 ×2 ×4, DRCT ×2 ×4, Hone ×1 ×2 ×4, Real-CUGAN ×2 ×3 ×4, the other converted nets ×2 ×4.
     public var validScales: [Int] {
         switch self {
         case .seedvr2: [1, 2, 3, 4]
         case .vosr, .hone: [1, 2, 4]
-        case .drct: [2, 4]
+        case .cugan: [2, 3, 4]
+        case .drct, .dat, .hat, .swinir, .x4plus, .animeVideo, .hfa2k, .anime6b, .community: [2, 4]
         }
     }
 
-    /// Models that take a seed (DRCT and Hone are deterministic).
+    /// Models that take a seed (everything but SeedVR2 and VOSR is deterministic).
     public var usesSeed: Bool { self == .seedvr2 || self == .vosr }
     /// Models with a colour-fix pass (SeedVR2 LAB, VOSR wavelet).
     public var hasColourFix: Bool { self == .seedvr2 || self == .vosr }
@@ -26,8 +55,17 @@ public enum ImageModel: String, Codable, CaseIterable, Sendable {
         switch self {
         case .seedvr2: "SeedVR2"
         case .vosr: "VOSR 2.0"
-        case .drct: "DRCT-L (Nomos2)"
+        case .drct: "DRCT-L"
         case .hone: "Hone 1.0"
+        case .dat: "DAT-2"
+        case .hat: "HAT-L"
+        case .swinir: "SwinIR-L"
+        case .x4plus: "Real-ESRGAN x4plus"
+        case .cugan: "Real-CUGAN"
+        case .animeVideo: "Anime Video v3"
+        case .hfa2k: "HFA2k"
+        case .anime6b: "Real-ESRGAN anime 6B"
+        case .community: "Community anime"
         }
     }
 }
@@ -101,15 +139,30 @@ public struct ImageStageSettings: Codable, Equatable, Sendable {
     public var mix: Double
     /// False = bypassed: the stage is skipped and the next one reads the previous output.
     public var enabled: Bool
+    /// DRCT-L only. A saved stage without the key is Nomos2 (what DRCT meant before the choice existed).
+    public var drctWeights: DRCTWeights
+    /// Hone only: the super-resolution network. Absent in a saved stage = compact (the video network, what Hone always used).
+    public var honeNet: HoneNet
+    /// Real-CUGAN only.
+    public var cuganDenoise: CuganDenoise
+    /// HFA2k only.
+    public var hfa2k: HFA2kWeights
+    /// The Community anime card only.
+    public var community: CommunityModel
 
     public init(model: ImageModel, seedModel: SeedModel = .b3, precision: SeedPrecision? = nil, scale: Int = 2, seedMode: ImageSeedMode = .auto,
                 seed: UInt64 = 0, colourFix: Bool = true, tileSize: Int = 0, hone: HoneParams = HoneParams(mode: .auto, scale: .x2),
-                mix: Double = 1, enabled: Bool = true) {
+                mix: Double = 1, enabled: Bool = true, drctWeights: DRCTWeights = .nomos2, honeNet: HoneNet = .compact,
+                cuganDenoise: CuganDenoise = .conservative, hfa2k: HFA2kWeights = .full, community: CommunityModel = .animeJaNaiCompact) {
         self.model = model; self.seedModel = seedModel; self.precision = precision; self.scale = scale; self.seedMode = seedMode; self.seed = seed
         self.colourFix = colourFix; self.tileSize = tileSize; self.hone = hone; self.mix = mix; self.enabled = enabled
+        self.drctWeights = drctWeights; self.honeNet = honeNet; self.cuganDenoise = cuganDenoise; self.hfa2k = hfa2k; self.community = community
     }
 
-    private enum CodingKeys: String, CodingKey { case model, seedModel, precision, scale, seedMode, seed, colourFix, tileSize, hone, mix, enabled }
+    private enum CodingKeys: String, CodingKey {
+        case model, seedModel, precision, scale, seedMode, seed, colourFix, tileSize, hone, mix, enabled
+        case drctWeights, honeNet, cuganDenoise, hfa2k, community
+    }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         model = try c.decode(ImageModel.self, forKey: .model)
@@ -123,11 +176,44 @@ public struct ImageStageSettings: Codable, Equatable, Sendable {
         hone = try c.decodeIfPresent(HoneParams.self, forKey: .hone) ?? HoneParams(mode: .auto, scale: .x2)
         mix = min(1, max(0, try c.decodeIfPresent(Double.self, forKey: .mix) ?? 1))
         enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
+        drctWeights = try c.decodeIfPresent(DRCTWeights.self, forKey: .drctWeights) ?? .nomos2
+        honeNet = try c.decodeIfPresent(HoneNet.self, forKey: .honeNet) ?? .compact
+        cuganDenoise = try c.decodeIfPresent(CuganDenoise.self, forKey: .cuganDenoise) ?? .conservative
+        hfa2k = try c.decodeIfPresent(HFA2kWeights.self, forKey: .hfa2k) ?? .full
+        community = try c.decodeIfPresent(CommunityModel.self, forKey: .community) ?? .animeJaNaiCompact
     }
 
-    /// A stage added with `+ Add stage`: ×1 (DRCT has no ×1: ×2), SeedVR2 at 8-bit.
-    public static func added(_ m: ImageModel) -> ImageStageSettings {
-        ImageStageSettings(model: m, precision: m == .seedvr2 ? .q8 : nil, scale: m.validScales.contains(1) ? 1 : 2)
+    /// The keys of a stage saved before the choices existed stay exactly the same: a choice is written only for the model it belongs to, and
+    /// DRCT / Hone write theirs only when it is not the old meaning (Nomos2 / compact).
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(model, forKey: .model); try c.encode(seedModel, forKey: .seedModel); try c.encodeIfPresent(precision, forKey: .precision)
+        try c.encode(scale, forKey: .scale); try c.encode(seedMode, forKey: .seedMode); try c.encode(seed, forKey: .seed)
+        try c.encode(colourFix, forKey: .colourFix); try c.encode(tileSize, forKey: .tileSize); try c.encode(hone, forKey: .hone)
+        try c.encode(mix, forKey: .mix); try c.encode(enabled, forKey: .enabled)
+        switch model {
+        case .drct: if drctWeights != .nomos2 { try c.encode(drctWeights, forKey: .drctWeights) }
+        case .hone: if honeNet != .compact { try c.encode(honeNet, forKey: .honeNet) }
+        case .cugan: try c.encode(cuganDenoise, forKey: .cuganDenoise)
+        case .hfa2k: try c.encode(hfa2k, forKey: .hfa2k)
+        case .community: try c.encode(community, forKey: .community)
+        default: break
+        }
+    }
+
+    /// A stage added with `+ Add stage`: ×1 (models without ×1 start at ×2), SeedVR2 at 8-bit; DRCT-L on RealWebPhoto and Hone on Fine when
+    /// the store holds them, else on the weights that run today (Nomos2 / compact). `installed` is what the store holds.
+    public static func added(_ m: ImageModel, installed: InstalledModels = InstalledModels()) -> ImageStageSettings {
+        var s = ImageStageSettings(model: m, precision: m == .seedvr2 ? .q8 : nil, scale: m.validScales.contains(1) ? 1 : 2)
+        let fineThere = installed.installed.contains(ModelKey(NetCatalogue.spec(DRCTWeights.realWebPhotoID)?.modelId ?? DRCTWeights.realWebPhotoID, .native))
+        switch m {
+        case .drct:
+            let nomosThere = installed.installed.contains(ModelKey(StoreModels.drct, .native))
+            s.drctWeights = fineThere || !nomosThere ? .realWebPhoto : .nomos2
+        case .hone: s.honeNet = fineThere ? .fine : .compact
+        default: break
+        }
+        return s
     }
 
     /// The scale clamped to what the model supports (the nearest supported one).
@@ -136,26 +222,48 @@ public struct ImageStageSettings: Codable, Equatable, Sendable {
         return ok.contains(scale) ? scale : ok.min { abs($0 - scale) < abs($1 - scale) }!
     }
 
+    /// The converted net this stage runs (its store model id), nil for the models that are not one file of `NetCatalogue`: SeedVR2, VOSR, Hone
+    /// on its compact pair, DRCT-L on Nomos2.
+    public var netID: String? {
+        switch model {
+        case .cugan: CuganDenoise.netID(scale: validScale, denoise: cuganDenoise.clamped(forScale: validScale))
+        case .animeVideo: "realesr-animevideov3"
+        case .hfa2k: hfa2k.netID
+        case .anime6b: "realesrgan-x4plus-anime-6b"
+        case .x4plus: "realesrgan-x4plus"
+        case .community: community.netID
+        case .dat: "dat2-realwebphoto-v4"
+        case .hat: "hat-l-nomos8k-otf"
+        case .swinir: "swinir-l-real-gan-x4"
+        case .drct: drctWeights == .realWebPhoto ? DRCTWeights.realWebPhotoID : nil
+        case .hone: honeNet == .fine ? DRCTWeights.realWebPhotoID : nil
+        case .seedvr2, .vosr: nil
+        }
+    }
+
+    /// What the store must hold for this stage, at the SeedVR2 precision asked for (installed or not).
+    public var requestedNeed: ModelNeed {
+        if let id = netID { return .net(id) }
+        switch model {
+        case .seedvr2: return .seedvr2(seedModel, precision ?? .q8)
+        case .vosr: return .vosr
+        case .drct: return .drct
+        case .hone: return honeNet == .clean ? .drct : .hone
+        default: return .net(netID ?? "")
+        }
+    }
+
     /// The store models this stage reads (the remove dialog counts queued jobs with these).
     public var modelIds: [String] {
-        switch model {
-        case .seedvr2: [StoreModels.seedvr2(seedModel)]
-        case .vosr: [StoreModels.vosr]
-        case .drct: [StoreModels.drct]
-        case .hone: [StoreModels.honeGeneral, StoreModels.honeDenoise]
-        }
+        if case .seedvr2 = requestedNeed { return [StoreModels.seedvr2(seedModel)] }
+        return requestedNeed.modelIds
     }
 
     /// What the store must hold for this stage, with the SeedVR2 precision that will run (`installed` decides when the asked one is missing).
     public func need(installed: InstalledModels) throws -> ModelNeed {
-        switch model {
-        case .seedvr2:
-            let eff = try RuntimeSelection.resolve(SeedVR2Params(model: seedModel, precision: precision ?? .q8), models: installed)
-            return .seedvr2(seedModel, eff.precision)
-        case .vosr: return .vosr
-        case .drct: return .drct
-        case .hone: return .hone
-        }
+        guard model == .seedvr2 else { return requestedNeed }
+        let eff = try RuntimeSelection.resolve(SeedVR2Params(model: seedModel, precision: precision ?? .q8), models: installed)
+        return .seedvr2(seedModel, eff.precision)
     }
 }
 
@@ -390,7 +498,23 @@ public enum ImageText {
 /// VOSR and SeedVR2 default 2048 / overlap 128). Seeds the progress total before the engine's `started` event arrives.
 public enum TileEstimate {
     public static func count(model: ImageModel, sourceWidth: Int, sourceHeight: Int, scale: Int, tileSize: Int) -> Int {
-        guard model != .hone else { return 1 }
+        // Hone counts its 320 px source tiles (ImageStageChain); the converted nets tile as their reference code does (anime: 320 / 192 px cores,
+        // Real-CUGAN ~288 px; photo: per family). The engine's `started` event carries the exact count; before it, a source-grid estimate.
+        switch model {
+        case .hone: return 1
+        case .animeVideo, .hfa2k, .community, .x4plus, .anime6b, .cugan, .dat, .hat, .swinir:
+            let core: Int
+            switch model {
+            case .cugan: core = 288
+            case .animeVideo, .hfa2k, .community: core = 320
+            case .dat, .hat, .swinir: core = 128
+            default: core = 192
+            }
+            func axis(_ n: Int) -> Int { max(1, Int((Double(n) / Double(core)).rounded(.up))) }
+            return axis(sourceWidth) * axis(sourceHeight)
+        case .seedvr2, .vosr, .drct:
+            break
+        }
         let overlap = model == .drct ? 64 : 128
         let size = tileSize > overlap ? tileSize : (model == .drct ? 512 : 2048)
         let f = model == .drct ? 4 : scale

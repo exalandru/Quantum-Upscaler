@@ -4,31 +4,75 @@ import Foundation
 // the multi-selection of the image strip, and where an opened / dropped file goes. Adapted to QUCore.
 
 public extension ImageModel {
-    /// The order of the model menu (mockup): SeedVR2, VOSR 2.0, Nomos2 DRCT-L, Hone 1.0.
-    static let menuOrder: [ImageModel] = [.seedvr2, .vosr, .drct, .hone]
+    /// The order of the model menu (mockup): Generative · Photo · Anime · Anime · community · Finishing.
+    static let menuOrder: [ImageModel] = [.seedvr2, .vosr, .drct, .dat, .hat, .swinir, .x4plus, .cugan, .animeVideo, .hfa2k, .anime6b, .community, .hone]
+
+    /// The menu with its section headers, in order (a section is drawn once, above its first model).
+    static var menuSections: [(group: Group, models: [ImageModel])] {
+        Group.allCases.map { g in (g, menuOrder.filter { $0.group == g }) }
+    }
 
     /// Name in the model button and the menu (`title` is the CLI / file-name family).
-    var menuName: String {
-        switch self { case .seedvr2: "SeedVR2"; case .vosr: "VOSR 2.0"; case .drct: "Nomos2 DRCT-L"; case .hone: "Hone 1.0" }
-    }
-    /// Chain token on queue cards: `SVR2×2`, `VOSR×4`, `DRCT×4`, `Hone×4`.
+    var menuName: String { self == .hone ? "Hone Image" : title }
+    /// Chain token on queue cards: `SVR2×2`, `VOSR×4`, `DRCT×4`, `Hone×4`, `CUGAN×2`.
     var shortName: String {
-        switch self { case .seedvr2: "SVR2"; case .vosr: "VOSR"; case .drct: "DRCT"; case .hone: "Hone" }
+        switch self {
+        case .seedvr2: "SVR2"
+        case .vosr: "VOSR"
+        case .drct: "DRCT"
+        case .hone: "Hone"
+        case .dat: "DAT2"
+        case .hat: "HAT"
+        case .swinir: "SwinIR"
+        case .x4plus: "x4plus"
+        case .cugan: "CUGAN"
+        case .animeVideo: "AVv3"
+        case .hfa2k: "HFA2k"
+        case .anime6b: "A6B"
+        case .community: "Comm"
+        }
     }
     var subtitle: String {
         switch self {
         case .seedvr2: "Generative — restores detail and texture"
         case .vosr: "Generative — fine structures and text"
         case .drct: "Faithful — invents nothing"
-        case .hone: "Fast clean upscale — denoise, sharpen, grain"
+        case .dat: "Real-world photos — faster than DRCT"
+        case .hat: "Real-world photos — sharpest, slowest"
+        case .swinir: "Real-world photos — smooth, strong denoise"
+        case .x4plus: "Smooth, denoised look"
+        case .cugan: "Anime — clean lines, steadiest in video"
+        case .animeVideo: "Anime — clean, flat colours, very fast"
+        case .hfa2k: "Anime — painted look, keeps texture and grain"
+        case .anime6b: "Anime — soft and clean, stills"
+        case .community: "Community models — non-commercial licences"
+        case .hone: "Clean upscale — denoise, details, sharpen, grain"
         }
     }
-    /// Model colours: SeedVR2 `#a78bfa`, VOSR `#d49a8c`, DRCT `#b5a86a`, Hone `#5eb8ff`.
+    /// Model colours: SeedVR2 `#a78bfa`, VOSR `#d49a8c`, DRCT `#b5a86a`, Hone `#5eb8ff`, the photo transformers `#7fc8a9`, Real-CUGAN `#fb923c`,
+    /// Anime Video v3 and anime 6B `#f472b6`, HFA2k `#e879f9`, community `#94a3b8`.
     var colourHex: UInt32 {
-        switch self { case .seedvr2: 0xa78bfa; case .vosr: 0xd49a8c; case .drct: 0xb5a86a; case .hone: 0x5eb8ff }
+        switch self {
+        case .seedvr2: 0xa78bfa
+        case .vosr: 0xd49a8c
+        case .drct: 0xb5a86a
+        case .hone: 0x5eb8ff
+        case .dat, .hat, .swinir, .x4plus: 0x7fc8a9
+        case .cugan: 0xfb923c
+        case .animeVideo, .anime6b: 0xf472b6
+        case .hfa2k: 0xe879f9
+        case .community: 0x94a3b8
+        }
     }
-    /// SeedVR2 and VOSR invent detail (the yellow "may alter faces" tag); DRCT and Hone are deterministic.
+    /// SeedVR2 and VOSR invent detail (the yellow "may alter faces" tag); every other model is deterministic.
     var isGenerative: Bool { usesSeed }
+}
+
+/// A tag under a stage card's controls.
+public struct ImageStageTag: Equatable, Sendable {
+    public enum Style: Sendable { case warn, live, plain, nonCommercial }
+    public var text: String
+    public var style: Style
 }
 
 /// One button of the Scale segmented control: disabled ones are shown dimmed with a tooltip.
@@ -43,7 +87,7 @@ public enum ImageUIRules {
     /// 4× pass resized down); Hone ×1 ×2 ×4 with ×3 shown disabled.
     public static func scaleOptions(for m: ImageModel) -> [ImageScaleOption] {
         switch m {
-        case .seedvr2, .vosr:
+        case .seedvr2, .vosr, .dat, .hat, .swinir, .x4plus, .cugan, .animeVideo, .hfa2k, .anime6b, .community:
             return m.validScales.map { ImageScaleOption(scale: $0, enabled: true, help: nil) }
         case .drct:
             return [1, 2, 3, 4].map { s in
@@ -60,17 +104,55 @@ public enum ImageUIRules {
 
     /// The stage after the model button picked `m`: SeedVR2 gets a precision, a scale the model lacks falls back to ×4 (the card's previous
     /// model decided; a stage that was added keeps its own ×1 / ×2 start).
-    public static func switching(_ s: ImageStageSettings, to m: ImageModel) -> ImageStageSettings {
+    public static func switching(_ s: ImageStageSettings, to m: ImageModel, installed: InstalledModels = InstalledModels()) -> ImageStageSettings {
         var n = s
+        guard m != s.model else { return n }
         n.model = m
         if m == .seedvr2 { n.precision = n.precision ?? .q8 }
         if !m.validScales.contains(n.scale) { n.scale = 4 }
+        // A model that has a weights choice starts on its default (RealWebPhoto / Fine only when the store holds them).
+        let fresh = ImageStageSettings.added(m, installed: installed)
+        n.drctWeights = fresh.drctWeights; n.honeNet = fresh.honeNet
+        n.cuganDenoise = n.cuganDenoise.clamped(forScale: n.scale)
         return n
     }
 
-    /// `SeedVR2 3B` for the SeedVR2 variant, else the menu name (the Install button and the Models focus).
+    /// A new scale for a stage: Real-CUGAN keeps a denoise level its ×3 / ×4 checkpoints have.
+    public static func setting(scale: Int, on s: ImageStageSettings) -> ImageStageSettings {
+        var n = s
+        guard n.model.validScales.contains(scale) else { return n }
+        n.scale = scale
+        if n.model == .cugan { n.cuganDenoise = n.cuganDenoise.clamped(forScale: scale) }
+        return n
+    }
+
+    /// One Real-CUGAN denoise button: ×3 and ×4 have no levels 1 and 2 (shown dimmed with a tooltip).
+    public static func denoiseOptions(scale: Int) -> [(level: CuganDenoise, enabled: Bool, help: String?)] {
+        let ok = CuganDenoise.available(forScale: scale)
+        return CuganDenoise.allCases.map { ($0, ok.contains($0), ok.contains($0) ? nil : "Real-CUGAN ×\(scale) has Conservative, None and 3 only") }
+    }
+
+    /// The tags under a card: `Deterministic` (or the generative warning), the red `Non-commercial licence`, `Images and video` / `Images only`.
+    public static func tags(for s: ImageStageSettings) -> [ImageStageTag] {
+        var t = [s.model.isGenerative ? ImageStageTag(text: "Generative — may alter faces", style: .warn) : ImageStageTag(text: "Deterministic", style: .live)]
+        if isNonCommercial(s) { t.append(ImageStageTag(text: "Non-commercial licence", style: .nonCommercial)) }
+        if s.model.isAnime { t.append(ImageStageTag(text: imagesAndVideo(s) ? "Images and video" : "Images only", style: .plain)) }
+        return t
+    }
+    /// True when the net the stage runs is under a non-commercial licence.
+    public static func isNonCommercial(_ s: ImageStageSettings) -> Bool {
+        s.netID.flatMap { NetCatalogue.spec($0) }?.licence.isNonCommercial ?? false
+    }
+    /// True when the net the stage runs can also run in a video (Real-CUGAN, Anime Video v3, HFA2k Compact, the compact community models).
+    public static func imagesAndVideo(_ s: ImageStageSettings) -> Bool { s.netID.flatMap { NetCatalogue.spec($0) }?.video ?? false }
+
+    /// `SeedVR2 3B` for the SeedVR2 variant, `DRCT-L RealWebPhoto v4` for a converted net, else the menu name (the Install button and the Models focus).
     public static func installName(_ s: ImageStageSettings) -> String {
-        s.model == .seedvr2 ? "SeedVR2 \(s.seedModel.label)" : s.model.menuName
+        if s.model == .seedvr2 { return "SeedVR2 \(s.seedModel.label)" }
+        if s.model == .drct { return "DRCT-L \(s.drctWeights.label)" }
+        if s.model == .hone, s.honeNet != .compact { return s.honeNet == .fine ? "DRCT-L RealWebPhoto" : "DRCT-L Nomos2" }
+        if let id = s.netID, let spec = NetCatalogue.spec(id) { return spec.title }
+        return s.model.menuName
     }
 
     /// True when the store holds what the stage needs (its card shows the yellow message and the Install button otherwise).
@@ -85,20 +167,14 @@ public enum ImageUIRules {
     }
 
     /// What the stage asks the store for, whether or not it is installed (SeedVR2 at the asked precision, 8-bit by default).
-    public static func requestedNeed(_ s: ImageStageSettings) -> ModelNeed {
-        switch s.model {
-        case .seedvr2: .seedvr2(s.seedModel, s.precision ?? .q8)
-        case .vosr: .vosr
-        case .drct: .drct
-        case .hone: .hone
-        }
-    }
+    public static func requestedNeed(_ s: ImageStageSettings) -> ModelNeed { s.requestedNeed }
 
     /// The yellow message on top of a stage card: `VOSR 2.0 is not installed (3.49 GB from the model store).` nil when installed.
     public static func notInstalledMessage(_ s: ImageStageSettings, installed: InstalledModels) -> String? {
         guard !isInstalled(s, installed: installed) else { return nil }
         let size = installed.bytes(of: requestedNeed(s)).map { String(format: " (%.2f GB from the model store)", Double($0) / 1e9) } ?? ""
-        return "\(installName(s)) is not installed\(size)." + (s.model == .hone ? " It also installs by itself the first time a render needs it." : "")
+        let nc = isNonCommercial(s) ? " Its non-commercial licence is shown before the download." : ""
+        return "\(installName(s)) is not installed\(size)." + nc + (s.model == .hone && s.honeNet == .compact ? " It also installs by itself the first time a render needs it." : "")
     }
 
     /// The preview region in source pixels: ≤ 512×512, centred on the viewport centre (`centerX/Y` normalised 0…1), inside the image.

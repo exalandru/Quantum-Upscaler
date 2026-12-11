@@ -37,6 +37,11 @@ public enum OutputNaming {
                 parts.append("\(m)-\(o)")
                 if st.seedvr2.stabilises { parts.append("stab") }
             case .ltx: parts.append("LTX-x2")
+            case .anime:
+                switch st.anime.scale {
+                case .x1, .x2, .x4: parts.append(st.anime.short + "x" + st.anime.scale.spec.dropLast())
+                case .size(let w, let h), .custom(let w, let h): parts.append(st.anime.short + (w == 3840 && h == 2160 ? "4K" : "\(h)p"))
+                }
             case .hone:
                 switch st.hone.scale {
                 case .x1, .x2, .x4: parts.append("Hx" + st.hone.scale.spec.dropLast())

@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import QUCore
+import QuantumModels
 
 struct InspectorView: View {
     @Bindable var app: AppModel
@@ -80,8 +81,22 @@ struct InspectorView: View {
     // MARK: add stage
     func addStage(_ job: DocTab) -> some View {
         Menu {
-            Button { app.editPipeline { $0.append(.seedvr2(.init(model: .b7, output: .x2))) } } label: { Text("SeedVR2 — Generative restoration (Starlight-like)") }
-            Button { app.editPipeline { $0.append(.hone(.init(mode: .auto, scale: .x2))) } } label: { Text("Hone 1.0"); Text("Upscale, denoise, sharpen, grain") }
+            Section(ImageModel.Group.generative.rawValue) {
+                Button { app.editPipeline { $0.append(.seedvr2(.init(model: .b7, output: .x2))) } } label: { Text("SeedVR2 — Generative restoration (Starlight-like)") }
+            }
+            // The same Anime sections as the image menu, with the video-suitable models only (stills-only nets are not offered here).
+            ForEach([ImageModel.Group.anime, .community], id: \.self) { g in
+                Section(g.rawValue) {
+                    ForEach(AnimeVideoParams.models.filter { $0.group == g }, id: \.self) { m in
+                        Button { app.editPipeline { $0.append(.anime(.init(model: m, scale: .uhd))) } } label: {
+                            Text(m.menuName + (m == .hfa2k ? " Compact" : "") + (m == .community ? " · NC" : "")); Text(m.subtitle)
+                        }
+                    }
+                }
+            }
+            Section(ImageModel.Group.finishing.rawValue) {
+                Button { app.editPipeline { $0.append(.hone(.init(mode: .auto, scale: .x2))) } } label: { Text("Hone 1.0"); Text("Upscale, denoise, sharpen, grain") }
+            }
         } label: {
             Text("＋ Add stage").font(Theme.fontSM()).foregroundStyle(Theme.muted)
                 .frame(maxWidth: .infinity).frame(height: 42)
@@ -203,13 +218,19 @@ struct StageCard: View {
     @State private var advancedOpen = false
     @State private var targeted = false
 
-    var color: Color { stage.kind == .seedvr2 ? Theme.seed : Theme.prot }
+    var color: Color {
+        switch stage.kind {
+        case .seedvr2: Theme.seed
+        case .anime: Color(hex: stage.anime.model.colourHex)
+        default: Theme.prot
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
             VStack(alignment: .leading, spacing: 12) {
-                if stage.kind == .seedvr2 { seedBody } else { honeBody }
+                if stage.kind == .seedvr2 { seedBody } else if stage.kind == .anime { animeBody } else { honeBody }
             }
             .padding(.init(top: 0, leading: 16, bottom: 14, trailing: 14))
         }
@@ -230,7 +251,7 @@ struct StageCard: View {
         HStack(spacing: Theme.s2) {
             StageGrip(payload: "stage:\(stage.id.uuidString)")
             Text("\(index + 1)").font(Theme.mono).foregroundStyle(Theme.faint)
-            Text(stage.kind.title).fontWeight(.semibold).frame(maxWidth: .infinity, alignment: .leading)
+            Text(stage.kind == .anime ? stage.anime.title : stage.kind.title).fontWeight(.semibold).frame(maxWidth: .infinity, alignment: .leading)
             IconButton(symbol: "arrow.up", help: "Move up") { app.editPipeline { p in if index > 0 { p.swapAt(index, index - 1) } } }
                 .opacity(index > 0 ? 1 : 0.35).disabled(index == 0)
             QUSwitch(isOn: Binding(get: { stage.enabled }, set: { v in update { $0.enabled = v } })).help("Bypass")
@@ -374,18 +395,56 @@ struct StageCard: View {
         HoneGrainDisclosure(params: bind(\.hone), labelWidth: 104, isExpanded: $advancedOpen)
     }
 
+    // MARK: Anime (video)
+    @ViewBuilder var animeBody: some View {
+        let p = stage.anime
+        Hint(text: p.model.subtitle)
+        if p.model == .community {
+            row("Model") {
+                SelectMenu(title: p.community.label, fill: true) {
+                    ForEach(CommunityModel.videoModels, id: \.self) { m in Button(m.label + " — " + m.hint) { update { $0.anime.community = m } } }
+                }
+            }
+        }
+        if p.model == .cugan {
+            FormRow(label: "Denoise", labelWidth: 72) {
+                SegmentedPill(options: CuganDenoise.allCases, label: { $0.label }, selection: Binding(get: { p.cuganDenoise.clamped(forScale: p.cuganScale(input: inputSize)) }, set: { v in update { $0.anime.cuganDenoise = v } }),
+                              height: 30, fontSize: 12, hPad: 5, stretch: true,
+                              isEnabled: { CuganDenoise.available(forScale: p.cuganScale(input: inputSize)).contains($0) },
+                              help: { CuganDenoise.available(forScale: p.cuganScale(input: inputSize)).contains($0) ? nil : "Real-CUGAN ×\(p.cuganScale(input: inputSize)) has Conservative, None and 3 only" })
+            }
+        }
+        scaleRows
+        FlowTags {
+            Tag(text: "Deterministic", style: .live)
+            if p.isNonCommercial { Tag(text: "Non-commercial licence", style: .down) }
+            Tag(text: "Images and video")
+        }
+        if let id = p.spec(input: inputSize)?.id, !app.installedModels.installed.contains(ModelKey(NetCatalogue.spec(id)?.modelId ?? id, .native)) {
+            let title = NetCatalogue.spec(id)?.title ?? id
+            Text("\(title) is not installed." + (p.isNonCommercial ? " Its non-commercial licence is shown before the download." : "")).font(Theme.fontXS()).foregroundStyle(Theme.warn)
+            Button { app.openModels(forNet: id, reason: "Video: \(title) is not installed.") } label: {
+                HStack(spacing: 8) { Image(systemName: "arrow.down.circle").font(.system(size: 13, weight: .medium)); Text("Install \(title)…") }
+            }.buttonStyle(QUButtonStyle())
+        }
+        Hint(text: "Each frame goes through the net and is resized to the target. No temporal stabilisation in this stage.")
+    }
+
     // MARK: Hone scale: standard sizes of the input's aspect + factors + Custom
+    /// The target size setting of the stage: Hone's or the anime stage's (same control).
+    var scaleValue: HoneScale { stage.kind == .anime ? stage.anime.scale : stage.hone.scale }
+    func setScale(_ v: HoneScale) { update { if $0.kind == .anime { $0.anime.scale = v } else { $0.hone.scale = v } } }
     var honeIsCustom: Bool {
-        switch stage.hone.scale {
+        switch scaleValue {
         case .custom: true
         case .size(let w, let h): !StandardSizes.sizes(for: inputSize).contains(Size(w, h))
         default: false
         }
     }
     func scaleTitle() -> String {
-        let out = Resolution.honeTarget(input: inputSize, scale: stage.hone.scale)
-        switch stage.hone.scale {
-        case .x1, .x2, .x4: return "\(stage.hone.scale.label) · \(out.label)"
+        let out = Resolution.honeTarget(input: inputSize, scale: scaleValue)
+        switch scaleValue {
+        case .x1, .x2, .x4: return "\(scaleValue.label) · \(out.label)"
         case .size(let w, let h) where !honeIsCustom: return Size(w, h).label + (StandardSizes.name(of: Size(w, h)).map { " · " + $0 } ?? "")
         default: return "Custom · \(out.label)"
         }
@@ -396,27 +455,27 @@ struct StageCard: View {
             SelectMenu(title: scaleTitle(), fill: true) {
                 if !sizes.isEmpty {
                     ForEach(sizes, id: \.self) { sz in
-                        Button(sz.label + (StandardSizes.name(of: sz).map { " · " + $0 } ?? "")) { update { $0.hone.scale = .size(sz.w, sz.h) } }
+                        Button(sz.label + (StandardSizes.name(of: sz).map { " · " + $0 } ?? "")) { setScale(.size(sz.w, sz.h)) }
                     }
                     Divider()
                 }
                 ForEach([HoneScale.x1, .x2, .x4], id: \.self) { f in
-                    Button("\(f.label) · \(Resolution.honeTarget(input: inputSize, scale: f).label)") { update { $0.hone.scale = f } }
+                    Button("\(f.label) · \(Resolution.honeTarget(input: inputSize, scale: f).label)") { setScale(f) }
                 }
                 Divider()
                 Button("Custom…") {
-                    let cur = Resolution.honeTarget(input: inputSize, scale: stage.hone.scale)
-                    update { $0.hone.scale = .custom(cur.w, cur.h) }
+                    let cur = Resolution.honeTarget(input: inputSize, scale: scaleValue)
+                    setScale(.custom(cur.w, cur.h))
                 }
             }
         }
         if honeIsCustom {
-            let box: (Int, Int) = { switch stage.hone.scale { case .custom(let w, let h), .size(let w, let h): (w, h); default: (3840, 2160) } }()
+            let box: (Int, Int) = { switch scaleValue { case .custom(let w, let h), .size(let w, let h): (w, h); default: (3840, 2160) } }()
             row("") {
                 HStack(spacing: 6) {
-                    TextField("W", value: Binding(get: { box.0 }, set: { v in update { $0.hone.scale = .custom(max(2, v), box.1) } }), format: .number.grouping(.never)).textFieldStyle(.roundedBorder).frame(width: 64)
+                    TextField("W", value: Binding(get: { box.0 }, set: { v in setScale(.custom(max(2, v), box.1)) }), format: .number.grouping(.never)).textFieldStyle(.roundedBorder).frame(width: 64)
                     Text("×").foregroundStyle(Theme.faint)
-                    TextField("H", value: Binding(get: { box.1 }, set: { v in update { $0.hone.scale = .custom(box.0, max(2, v)) } }), format: .number.grouping(.never)).textFieldStyle(.roundedBorder).frame(width: 64)
+                    TextField("H", value: Binding(get: { box.1 }, set: { v in setScale(.custom(box.0, max(2, v))) }), format: .number.grouping(.never)).textFieldStyle(.roundedBorder).frame(width: 64)
                 }
             }
         }
@@ -426,8 +485,8 @@ struct StageCard: View {
             Hint(text: "Different aspect: fitted inside the box, never stretched.", color: Theme.warn).padding(.top, -6)
         }
     }
-    var box0: Int { switch stage.hone.scale { case .custom(let w, _), .size(let w, _): w; default: 0 } }
-    var box1: Int { switch stage.hone.scale { case .custom(_, let h), .size(_, let h): h; default: 0 } }
+    var box0: Int { switch scaleValue { case .custom(let w, _), .size(let w, _): w; default: 0 } }
+    var box1: Int { switch scaleValue { case .custom(_, let h), .size(_, let h): h; default: 0 } }
 
     // MARK: helpers
     func bind<V>(_ kp: WritableKeyPath<Stage, V>) -> Binding<V> {
@@ -450,13 +509,18 @@ struct HoneSliders: View {
     @Binding var params: HoneParams
     var labelWidth: CGFloat = 72
     var estimates: [String: Double]? = nil
+    /// False on Hone Image's DRCT networks: Noise blends the two Compact networks, the DRCT ones clean noise themselves (greyed, shows —).
+    var noiseEnabled = true
     var body: some View {
         ForEach([("Noise", \HoneParams.noise, "noise"), ("Details", \HoneParams.details, "details"), ("Sharpen", \HoneParams.sharpen, "sharpen")], id: \.0) { item in
             let auto = params.mode == .auto
+            let off = item.2 == "noise" && !noiseEnabled
             let shown: Double = auto ? (estimates?[item.2] ?? 0) : params[keyPath: item.1]
             let hasEstimate = estimates != nil
             SliderRow(label: item.0, labelWidth: labelWidth, value: Binding(get: { shown }, set: { params[keyPath: item.1] = $0 }), range: -1...1,
-                      text: (hasEstimate || !auto ? (auto ? "auto " : "") + String(format: "%.2f", shown) : "auto"), auto: auto)
+                      text: off ? "—" : (hasEstimate || !auto ? (auto ? "auto " : "") + String(format: "%.2f", shown) : "auto"), auto: auto || off)
+                .opacity(off ? 0.4 : 1).disabled(off)
+                .help(off ? "Noise blends two Compact networks; the DRCT networks clean noise themselves" : "")
         }
     }
 }

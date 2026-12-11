@@ -10,6 +10,8 @@ public enum ModelNeed: Hashable, Sendable {
     case hone
     /// Still-image models (`qu-engine image`): VOSR 2.0 and DRCT-L Nomos2, one native store model each.
     case vosr, drct
+    /// A converted upscaler net (anime, photo, DRCT-L RealWebPhoto): the key of one `NetCatalogue` entry; its store model holds the file.
+    case net(String)
 
     /// The store models, in the order the engine reads them.
     public var modelIds: [String] {
@@ -18,12 +20,13 @@ public enum ModelNeed: Hashable, Sendable {
         case .hone: [StoreModels.honeGeneral, StoreModels.honeDenoise]
         case .vosr: [StoreModels.vosr]
         case .drct: [StoreModels.drct]
+        case .net(let id): [NetCatalogue.spec(id)?.modelId ?? id]
         }
     }
     public var variant: Variant {
         switch self {
         case .seedvr2(_, let p): p.variant
-        case .hone, .vosr, .drct: .native
+        case .hone, .vosr, .drct, .net: .native
         }
     }
     public var keys: [ModelKey] { modelIds.map { ModelKey(modelId: $0, variant: variant) } }
@@ -33,6 +36,7 @@ public enum ModelNeed: Hashable, Sendable {
         case .hone: "Hone 1.0 (Real-ESRGAN)"
         case .vosr: "VOSR 2.0"
         case .drct: "DRCT-L (Nomos2)"
+        case .net(let id): NetCatalogue.spec(id)?.title ?? id
         }
     }
     public func isInstalled(in m: InstalledModels) -> Bool { keys.allSatisfy { m.installed.contains($0) } }
@@ -42,6 +46,7 @@ public enum ModelNeed: Hashable, Sendable {
         switch stage.kind {
         case .seedvr2: .seedvr2(stage.seedvr2.model, stage.seedvr2.precision)
         case .hone: .hone
+        case .anime: .net(stage.anime.netID(input: nil))
         default: nil
         }
     }
@@ -113,6 +118,12 @@ public final class JobLease: @unchecked Sendable {
 
     /// The DRCT-L Nomos2 weights file.
     public func drct() throws -> URL { try resolved(StoreModels.drct, .native, "DRCT-L (Nomos2)").url(for: StoreModels.drctPath) }
+
+    /// The weights file of a converted net: its file inside the installed store model.
+    public func net(_ id: String) throws -> URL {
+        guard let spec = NetCatalogue.spec(id) else { throw ModelSourceError.notInstalled(id) }
+        return try resolved(spec.modelId, .native, spec.title).url(for: spec.path)
+    }
 
     /// Releases every lease taken for this job. Safe to call twice.
     public func release() async {

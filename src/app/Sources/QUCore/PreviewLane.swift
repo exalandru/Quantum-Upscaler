@@ -211,6 +211,15 @@ public final class PreviewRenderer: @unchecked Sendable {
                                                                 bits: files.bits, groupSize: files.groupSize)
                     useServer = server != nil
                     warmIds = ModelNeed.seedvr2(st.seedvr2.model, eff.precision).modelIds
+                } else if st.kind == .anime {
+                    let id = st.anime.netID(input: input.size)
+                    let files: URL
+                    do {
+                        let held = try await models.acquire([.net(id)])
+                        await lease?.release(); lease = held
+                        files = try held.net(id)
+                    } catch { throw StepFailure(message: error.localizedDescription) }
+                    spec["params"] = QueueController.animeParams(st, input: input.size, weights: files)
                 } else {
                     if !(await models.installed).honeInstalled {
                         do { try await models.ensureHone() } catch { throw StepFailure(message: "Hone weights could not be installed: \(error.localizedDescription)") }

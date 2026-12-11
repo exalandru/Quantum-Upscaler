@@ -22,12 +22,26 @@ public struct ImageEngineRequest: Codable, Equatable, Sendable {
     }
     /// Hone's parameters (`hone` object of a Hone stage).
     public struct Hone: Codable, Equatable, Sendable {
+        /// `"drct"` for the Fine and Clean source networks; absent for compact (the request is then the one before the field existed).
+        public var net: String?
         public var mode: String
         public var noise: Double, details: Double, sharpen: Double, grain: Double, grainSize: Double, recover: Double
-        public init(_ p: HoneParams) {
+        public init(_ p: HoneParams, net: HoneNet = .compact) {
+            self.net = net.wire
             mode = p.mode.rawValue; noise = p.noise; details = p.details; sharpen = p.sharpen
             grain = p.grain; grainSize = p.grainSize; recover = p.recover
         }
+    }
+
+    /// The converted anime nets: `family` compact | rrdb | cugan and the checkpoint's own scale (`anime` object of an `anime` stage).
+    public struct Anime: Codable, Equatable, Sendable {
+        public var family: String
+        public var netScale: Int
+    }
+    /// DAT / HAT / SwinIR: `family` dat | hat | swinir, `netScale` 4 (`photo` object of a `photo` stage).
+    public struct Photo: Codable, Equatable, Sendable {
+        public var family: String
+        public var netScale: Int
     }
 
     /// One stage of the chain (`stages[k]`).
@@ -42,6 +56,8 @@ public struct ImageEngineRequest: Codable, Equatable, Sendable {
         public var tile: Tile?
         public var weights: Weights
         public var hone: Hone?
+        public var anime: Anime?
+        public var photo: Photo?
         /// Omitted for the first stage and at 1.
         public var mix: Double?
     }
@@ -64,14 +80,19 @@ public struct ImageEngineRequest: Codable, Equatable, Sendable {
         precondition(weights.count == enabled.count, "one weights object per enabled stage")
         let stages: [Stage] = enabled.enumerated().map { k, e in
             let st = e.stage
-            return Stage(model: st.model.rawValue,
+            let spec = st.netID.flatMap { NetCatalogue.spec($0) }
+            var anime: Anime?, photo: Photo?
+            if st.model.wireModel == "anime", let sp = spec, case .anime(let f) = sp.route { anime = Anime(family: f, netScale: sp.netScale) }
+            if st.model.wireModel == "photo", let sp = spec, case .photo(let f) = sp.route { photo = Photo(family: f, netScale: sp.netScale) }
+            return Stage(model: st.model.wireModel,
                          variant: st.model == .seedvr2 ? st.seedModel.rawValue : nil,
                          scale: st.validScale,
                          seed: st.model.usesSeed ? (e.index < seeds.count ? seeds[e.index] : st.seed) : nil,
                          colourFix: st.model.hasColourFix ? st.colourFix : nil,
                          tile: st.model == .hone ? nil : Tile(size: st.tileSize),
                          weights: weights[k],
-                         hone: st.model == .hone ? Hone(st.hone) : nil,
+                         hone: st.model == .hone ? Hone(st.hone, net: st.honeNet) : nil,
+                         anime: anime, photo: photo,
                          mix: k > 0 && st.mix < 1 ? st.mix : nil)
         }
         return ImageEngineRequest(input: input.path, output: output.path, format: fmt.rawValue, quality: fmt.takesQuality ? s.quality : nil,
@@ -94,11 +115,16 @@ extension JobLease {
         case .vosr:
             let f = try vosr()
             return .init(dit: f.dit.path, vae: f.vae.path, ditArgs: f.ditArgs.path, vaeConfig: f.vaeConfig.path, dino: f.dino.path)
-        case .drct:
-            return .init(model: try drct().path)
-        case .hone:
+        case .hone where stage.honeNet == .compact:
             let f = try hone()
             return .init(model: f.weights.path, wdn: f.wdn.path)
+        case .hone, .drct:
+            // DRCT-L: RealWebPhoto is a converted net, Nomos2 is the original published model. Hone's drct net reads the same files, `model` only.
+            let realWeb = stage.model == .drct ? stage.drctWeights == .realWebPhoto : stage.honeNet == .fine
+            return .init(model: try (realWeb ? net(DRCTWeights.realWebPhotoID) : drct()).path)
+        default:
+            guard let id = stage.netID else { throw ModelSourceError.notInstalled(stage.model.title) }
+            return .init(model: try net(id).path)
         }
     }
 

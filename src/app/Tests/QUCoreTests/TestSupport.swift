@@ -65,11 +65,12 @@ struct TestStoreEnv {
         return d.prefix(count)
     }
 
-    static func make(root: URL? = nil, sequence: Int = 1, freeBytes: Int64? = nil) async throws -> TestStoreEnv {
+    /// `nets`: catalogue ids of converted nets (`NetCatalogue.modelIds`) the fake catalogue publishes too (none by default: today they are not published).
+    static func make(root: URL? = nil, sequence: Int = 1, freeBytes: Int64? = nil, nets: [String] = []) async throws -> TestStoreEnv {
         let root = root ?? FileManager.default.temporaryDirectory.appendingPathComponent("qu-store-\(UUID().uuidString)", isDirectory: true)
         let transport = FakeTransport()
         var entries: [CatalogueEntry] = []
-        func entry(_ id: String, _ name: String, _ variants: [(Variant, [(logical: String, component: String, tag: String)])]) throws {
+        func entry(_ id: String, _ name: String, _ variants: [(Variant, [(logical: String, component: String, tag: String)])], nonCommercial: Bool = false) throws {
             var refs: [String: CatalogueVariant] = [:]
             for (variant, files) in variants {
                 var comps: [String: ComponentManifest] = [:]
@@ -88,7 +89,7 @@ struct TestStoreEnv {
                     engine: Engine(family: "fake", formatVersion: 1, predicateVersion: 1),
                     quantization: variant == .native ? nil : Quantization(recipe: "r", bits: Int(variant.rawValue.dropFirst()) ?? 8, groupSize: 64, componentPrecision: [:]),
                     provenance: Provenance(sources: [ProvenanceSource(repo: "org/upstream", revision: revision)], createdAt: "2026-12-01T00:00:00Z"),
-                    license: License(id: "apache-2.0", name: "Apache License 2.0", acceptance: .none, contentFilter: .none),
+                    license: nonCommercial ? License(id: "cc-by-nc-4.0", name: "CC BY-NC 4.0", acceptance: .clickThrough, restrictions: ["non-commercial"], label: "Non-commercial", contentFilter: .none) : License(id: "apache-2.0", name: "Apache License 2.0", acceptance: .none, contentFilter: .none),
                     source: SourcePin(repo: repo, revision: revision), requires: Requires(storeClient: 1),
                     components: comps, files: [:], totalBytes: total)
                 try manifest.validate()
@@ -100,7 +101,7 @@ struct TestStoreEnv {
                     totalBytes: total)
             }
             entries.append(CatalogueEntry(modelId: id, displayName: name, origin: .published,
-                                          license: CatalogueLicense(id: "apache-2.0", acceptance: .none), release: 2, variants: refs))
+                                          license: nonCommercial ? CatalogueLicense(id: "cc-by-nc-4.0", acceptance: .clickThrough) : CatalogueLicense(id: "apache-2.0", acceptance: .none), release: 2, variants: refs))
         }
         try entry(StoreModels.honeGeneral, "Real-ESRGAN general x4v3", [(.native, [("model/model.safetensors", "model", "hone-general")])])
         try entry(StoreModels.honeDenoise, "Real-ESRGAN general wdn x4v3", [(.native, [("model/model.safetensors", "model", "hone-wdn")])])
@@ -113,6 +114,10 @@ struct TestStoreEnv {
                                                               (StoreModels.vaePath, "vae", "vosr-vae"), (StoreModels.vosrVaeConfigPath, "vae", "vosr-vae-config"),
                                                               (StoreModels.vosrDinoPath, "dino", "vosr-dino")])])
         try entry(StoreModels.drct, "DRCT-L Nomos2", [(.native, [(StoreModels.drctPath, "model", "drct-model")])])
+        for id in nets {
+            let specs = NetCatalogue.specs(inModel: id)
+            try entry(id, id, [(.native, specs.map { (logical: $0.path, component: "model", tag: "net-\($0.id)") })], nonCommercial: specs.contains { $0.licence.isNonCommercial })
+        }
         let catalogue = Catalogue(sequence: sequence, generatedAt: "2026-12-06T00:00:00Z", models: entries)
         try catalogue.validate()
         let url = try HuggingFaceURL.resolveDataset(repo: "quantum-suite/quantum-catalog", revision: "main", path: "catalog.json").absoluteString

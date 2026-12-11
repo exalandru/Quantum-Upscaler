@@ -283,6 +283,12 @@ final class AppModel: JobNotifier {
         openModels(focus: row.map { ModelsFocus(target: $0.id, reason: "Image mode: \(ImageUIRules.installName(s)) is not installed.") })
     }
 
+    /// The sheet for a converted net a video stage needs (`id` is its store model id).
+    func openModels(forNet id: String, reason: String) {
+        let row = models.rows.first { $0.modelIds.contains(NetCatalogue.spec(id)?.modelId ?? id) }
+        openModels(focus: row.map { ModelsFocus(target: $0.id, reason: reason) })
+    }
+
     /// The sheet for a SeedVR2 model from a stage card: the row is focused and the stage's precision selected.
     func openModels(forSeedVR2 model: SeedModel, precision: SeedPrecision?) {
         let rowId = StoreModels.seedvr2(model)

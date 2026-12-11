@@ -126,17 +126,17 @@ final class ImageSession {
         if markCustom { presetName = "Custom" }
     }
     func setModel(_ m: ImageModel, at i: Int) {
-        updateStage(i) { $0 = ImageUIRules.switching($0, to: m) }
+        updateStage(i) { $0 = ImageUIRules.switching($0, to: m, installed: installed) }
         modelMenu = nil
     }
-    func setScale(_ n: Int, at i: Int) { updateStage(i) { if $0.model.validScales.contains(n) { $0.scale = n } } }
+    func setScale(_ n: Int, at i: Int) { updateStage(i) { $0 = ImageUIRules.setting(scale: n, on: $0) } }
     func newFixedSeed(at i: Int) { updateStage(i, markCustom: false) { $0.seedMode = .fixed; $0.seed = UInt64.random(in: 0..<(1 << 31)) } }
 
     /// `+ Add stage`: a new stage of `m` at the end (the engine takes at most `ImageJobSettings.maxStages`).
     func addStage(_ m: ImageModel) {
         modelMenu = nil
         guard settings.stages.count < ImageJobSettings.maxStages else { flash("An image job has at most \(ImageJobSettings.maxStages) stages"); return }
-        settings.stages.append(.added(m))
+        settings.stages.append(.added(m, installed: installed))
         presetName = "Custom"
     }
     /// Remove stage `i` (never the last one: a job has at least one stage).
