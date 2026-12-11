@@ -6,7 +6,8 @@ import QUCore
 //   qu-cli preview <preset> <input.mov> --frame N [--runs 2]   (the preview lane with its warm MLX server; prints cold/warm times)
 //   qu-cli install <3b|7b|7b_sharp|hone|vosr|drct> [--precision q8|q6]     (download the weights, verify; the install sheet's work)
 //   qu-cli models                                                (installed models, the recommended precision for this Mac, folders)
-//   qu-cli image <3b|7b|7b_sharp|vosr|drct|hone|preset name> <input image> [--scale N] [--format png|tiff16|jpeg|heic|jp2] [--quality 0.5..1] [--seed N]
+//   qu-cli image models                                          (the image models and their ids: the app's model menu, from ImageCLI)
+//   qu-cli image <id from 'qu-cli image models' | preset name> <input image> [--scale N] [--format png|tiff16|jpeg|heic|jp2] [--quality 0.5..1] [--seed N]
 //        [--precision q8|q6|q4] [--no-colour-fix] [--tile N] [--out-folder DIR] [--file-name TEMPLATE] [--hone-mode auto|relative|manual] [--noise X] [--details X]
 //        [--sharpen X] [--grain X] [--grain-size X] [--recover X] [--save-preset NAME] [--preview X,Y,W,H [--runs N]] [--quit-after SEC]
 //                                                                 (one image job through the real queue; --preview renders a region on the warm image server instead)
@@ -144,19 +145,17 @@ func runPreview(_ q: QueueController, preset: Preset, input: String, frame: Int,
 @MainActor
 func runImage(_ args: [String]) async -> Int32 {
     func opt(_ name: String, _ a: [String]) -> String? { a.firstIndex(of: name).flatMap { $0 + 1 < a.count ? a[$0 + 1] : nil } }
-    let usage = "usage: qu-cli image <3b|7b|7b_sharp|vosr|drct|hone|preset name> <input image> [--scale N] [--format png|tiff16|jpeg|heic|jp2] [--quality Q] [--seed N] [--precision q8|q6|q4] [--no-colour-fix] [--tile N] [--out-folder DIR] [--file-name TEMPLATE] [--hone-mode auto|relative|manual] [--noise X] [--details X] [--sharpen X] [--grain X] [--grain-size X] [--recover X] [--save-preset NAME] [--preview X,Y,W,H [--runs N]]"
+    // The ids, their help and their settings come from ImageCLI, which is derived from the app's image model menu (ImageModel.menuOrder).
+    let usage = "usage: qu-cli image <\(ImageCLI.keyUsage)|preset name> <input image> [--scale N] [--format png|tiff16|jpeg|heic|jp2] [--quality Q] [--seed N] [--precision q8|q6|q4] [--no-colour-fix] [--tile N] [--out-folder DIR] [--file-name TEMPLATE] [--hone-mode auto|relative|manual] [--noise X] [--details X] [--sharpen X] [--grain X] [--grain-size X] [--recover X] [--save-preset NAME] [--preview X,Y,W,H [--runs N]]\n       qu-cli image models        (the image models, their ids, scales)"
+    if args.first == "models" || args.first == "list" { print(ImageCLI.listing.joined(separator: "\n")); return 0 }
     guard args.count >= 2 else { print(usage); return 2 }
     let key = args[0], input = URL(fileURLWithPath: args[1]), rest = Array(args.dropFirst(2))
     let q = QueueController()
     q.loadFromDisk()
     var s: ImageJobSettings
-    switch key {
-    case "3b", "7b", "7b_sharp": s = ImageJobSettings(model: .seedvr2, seedModel: SeedModel(rawValue: key)!)
-    case "seedvr2": s = ImageJobSettings(model: .seedvr2, seedModel: opt("--model", rest).flatMap(SeedModel.init(rawValue:)) ?? .b3)
-    case "vosr": s = ImageJobSettings(model: .vosr, scale: 4)
-    case "drct": s = ImageJobSettings(model: .drct, scale: 4)
-    case "hone": s = ImageJobSettings(model: .hone, scale: 2)
-    default:
+    if let model = ImageCLI.settings(for: key, seedModel: opt("--model", rest).flatMap(SeedModel.init(rawValue:))) {
+        s = model
+    } else {
         guard let p = ImagePresets.all(userDir: q.paths.imagePresetsDir).first(where: { $0.name == key }) else { print("unknown model or preset \(key)\n\(usage)"); return 2 }
         s = p.settings
     }
