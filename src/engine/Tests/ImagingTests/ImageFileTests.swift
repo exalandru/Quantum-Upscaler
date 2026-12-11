@@ -61,6 +61,52 @@ final class ImageFileTests: MLXTestCase {
         XCTAssertEqual(decoded.rgb48, rgb48)
     }
 
+    /// A 16-bit TIFF must hold the values it was given for EVERY reader, not only for `ImageFile.read`: the stage pictures of a stacked
+    /// preview are shown by the app through ImageIO. Decoded here with an independent context whose byte order is explicit (host order,
+    /// little-endian), the 16-bit samples have to be the written ones (a byte-swapped file turns a smooth picture into uniform noise).
+    func testTIFF16HoldsTheWrittenValuesForAnIndependentDecoder() throws {
+        let w = 16, h = 8
+        var rgb48 = Data(count: w * h * 6)
+        rgb48.withUnsafeMutableBytes { raw in
+            let o = raw.bindMemory(to: UInt16.self)
+            for i in 0..<(w * h * 3) { o[i] = UInt16(truncatingIfNeeded: 0x1234 &+ i &* 0x0101) }   // distinct high and low bytes
+        }
+        let url = try makeTempDir("tiff16-order").appendingPathComponent("o.tiff")
+        try ImageFile.write(rgb48: rgb48, width: w, height: h, colorSpace: sRGB(), format: .tiff16, to: url)
+
+        let src = try XCTUnwrap(CGImageSourceCreateWithURL(url as CFURL, nil))
+        let cg = try XCTUnwrap(CGImageSourceCreateImageAtIndex(src, 0, nil))
+        let ctx = try XCTUnwrap(CGContext(data: nil, width: w, height: h, bitsPerComponent: 16, bytesPerRow: w * 8, space: sRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder16Little.rawValue))
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        let px = ctx.data!.assumingMemoryBound(to: UInt16.self)
+        var got = Data(count: w * h * 6)
+        got.withUnsafeMutableBytes { raw in
+            let d = raw.bindMemory(to: UInt16.self)
+            for i in 0..<(w * h) { d[i * 3] = px[i * 4]; d[i * 3 + 1] = px[i * 4 + 1]; d[i * 3 + 2] = px[i * 4 + 2] }
+        }
+        XCTAssertEqual(got, rgb48, "the TIFF's 16-bit samples are not the written values (byte order)")
+    }
+
+    /// The read side: 16-bit samples written by an independent encoder (explicit host order) arrive in `rgb48` unchanged.
+    func testReadKeepsThe16BitSamplesOfAnIndependentEncoder() throws {
+        let w = 8, h = 4
+        let ctx = try XCTUnwrap(CGContext(data: nil, width: w, height: h, bitsPerComponent: 16, bytesPerRow: w * 8, space: sRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder16Little.rawValue))
+        let px = ctx.data!.assumingMemoryBound(to: UInt16.self)
+        for i in 0..<(w * h) { px[i * 4] = 0x1234; px[i * 4 + 1] = UInt16(0x0102 + i * 0x0101); px[i * 4 + 2] = 0xFE01; px[i * 4 + 3] = 0xFFFF }
+        let url = try makeTempDir("tiff16-read").appendingPathComponent("r.tiff")
+        let dest = try XCTUnwrap(CGImageDestinationCreateWithURL(url as CFURL, "public.tiff" as CFString, 1, nil))
+        CGImageDestinationAddImage(dest, try XCTUnwrap(ctx.makeImage()), nil)
+        XCTAssertTrue(CGImageDestinationFinalize(dest))
+        let decoded = try ImageFile.read(url)
+        decoded.rgb48.withUnsafeBytes { raw in
+            let d = raw.bindMemory(to: UInt16.self)
+            XCTAssertEqual(d[0], 0x1234); XCTAssertEqual(d[1], 0x0102); XCTAssertEqual(d[2], 0xFE01)
+            XCTAssertEqual(d[3 * 5 + 1], UInt16(0x0102 + 5 * 0x0101))
+        }
+    }
+
     func testICCColorSpaceKept() throws {
         let p3 = CGColorSpace(name: CGColorSpace.displayP3)!
         let w = 8, h = 8

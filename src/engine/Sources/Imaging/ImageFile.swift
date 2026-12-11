@@ -46,6 +46,9 @@ public enum ImageFileError: Error {
 }
 
 public enum ImageFile {
+    // Every 16-bit RGBA context below is `byteOrder16Little` (host order): the default order of a 16-bit CGContext is BIG-endian, so with it
+    // native UInt16 samples are read swapped from 16-bit sources and written swapped into TIFF16 files (a smooth picture becomes uniform
+    // noise for any other reader; 8-bit-derived values 0xABAB are unaffected, which hid it).
     /// File type identifiers we accept on read.
     private static let supportedTypes: Set<String> = [
         "public.png",
@@ -91,7 +94,7 @@ public enum ImageFile {
             bitsPerComponent: 16,
             bytesPerRow: drawW * 8,
             space: colorSpace,
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder16Little.rawValue
         ) else {
             throw ImageFileError.unreadable("could not create a 16-bit RGBA context for \(url.path)")
         }
@@ -229,7 +232,7 @@ public enum ImageFile {
             bitsPerComponent: 16,
             bytesPerRow: width * 8,
             space: colorSpace,
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder16Little.rawValue
         ) else {
             throw ImageFileError.writeFailed("could not create a 16-bit RGBA context")
         }
