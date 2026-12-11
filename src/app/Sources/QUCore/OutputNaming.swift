@@ -36,7 +36,6 @@ public enum OutputNaming {
                 o = st.seedvr2.output.spec
                 parts.append("\(m)-\(o)")
                 if st.seedvr2.stabilises { parts.append("stab") }
-            case .kandinsky: parts.append("K-\(st.kandinsky.scale.rawValue)")
             case .ltx: parts.append("LTX-x2")
             case .hone:
                 switch st.hone.scale {

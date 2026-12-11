@@ -12,7 +12,7 @@
 # can no longer be found by its parent.
 #
 # Memory is the PHYSICAL FOOTPRINT (`footprint -p <pid>`, the figure Activity Monitor shows), not RSS.
-# MLX/Metal buffers live outside RSS (measured: a Kandinsky test with 53 GB footprint had 46 MB RSS),
+# MLX/Metal buffers live outside RSS (measured: an MLX test with 53 GB footprint had 46 MB RSS),
 # so RSS-based guards are blind to GPU tests. Footprint includes IOAccelerator (GPU) memory on Apple Silicon.
 #
 # Usage: scripts/swift-test-guarded.sh [swift test args…]   (run from the package directory)

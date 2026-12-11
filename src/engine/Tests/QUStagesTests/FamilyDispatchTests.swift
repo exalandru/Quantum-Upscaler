@@ -5,8 +5,8 @@ import SeedVR2MLX
 
 /// Step C1: stage names of model families this build cannot run get an explicit error from the dispatch, never SeedVR2Engine.
 final class FamilyDispatchTests: MLXTestCase {
-    func testKandinskyAndLTXStagesAnswerNotAvailable() {
-        for name in ["kandinsky", "ltx"] {
+    func testLTXStageAnswersNotAvailable() {
+        for name in ["ltx"] {
             var events: [String] = []
             let sink = EventSink.capturing { events.append($0) }
             XCTAssertThrowsError(try NativeStages.run(StageSpec(stage: name, input: "/nonexistent.mov", output: "/nonexistent-out.mov"), events: sink)) { e in

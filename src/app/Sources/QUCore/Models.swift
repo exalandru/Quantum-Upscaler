@@ -46,12 +46,11 @@ public struct ShotInfo: Codable, Equatable, Sendable {
 // MARK: - Stage parameters
 
 public enum StageKind: String, Codable, Sendable, CaseIterable {
-    case seedvr2, hone, kandinsky, ltx
+    case seedvr2, hone, ltx
     public var title: String {
         switch self {
         case .seedvr2: "SeedVR2"
         case .hone: "Hone 1.0"
-        case .kandinsky: "Kandinsky 6.0 VSR 2.0"
         case .ltx: "LTX-2.5 Pixel Upscaler"
         }
     }
@@ -236,31 +235,6 @@ public struct HoneParams: Codable, Equatable, Sendable {
     }
 }
 
-/// Kandinsky output size: a factor of the stage input (the model's three trained scales). Stored as "x2" / "x2.25" / "x4".
-public enum KandinskyScale: String, Codable, Equatable, Sendable, CaseIterable {
-    case x2 = "x2", x225 = "x2.25", x4 = "x4"
-    public var factor: Double { switch self { case .x2: 2; case .x225: 2.25; case .x4: 4 } }
-}
-
-public struct KandinskyParams: Codable, Equatable, Sendable {
-    public var scale: KandinskyScale = .x2
-    /// Fixed seed, used only when `seedAuto` is off.
-    public var seed: Int = 42
-    public var seedAuto: Bool = true
-    public var batch: BatchChoice = .auto
-    public init(scale: KandinskyScale = .x2, seed: Int = 42, seedAuto: Bool = true, batch: BatchChoice = .auto) {
-        self.scale = scale; self.seed = seed; self.seedAuto = seedAuto; self.batch = batch
-    }
-    enum CodingKeys: String, CodingKey { case scale, seed, seedAuto, batch }
-    public init(from d: Decoder) throws {
-        let c = try d.container(keyedBy: CodingKeys.self)
-        scale = try c.decodeIfPresent(KandinskyScale.self, forKey: .scale) ?? .x2
-        seed = try c.decodeIfPresent(Int.self, forKey: .seed) ?? 42
-        seedAuto = try c.decodeIfPresent(Bool.self, forKey: .seedAuto) ?? true
-        batch = try c.decodeIfPresent(BatchChoice.self, forKey: .batch) ?? .auto
-    }
-}
-
 /// LTX pixel upscaler: x2 only (decision D10: at most 1080 output lines), so there is no scale setting.
 public struct LTXParams: Codable, Equatable, Sendable {
     public var seed: Int = 42
@@ -284,30 +258,26 @@ public struct Stage: Codable, Equatable, Identifiable, Sendable {
     public var enabled: Bool
     public var seedvr2: SeedVR2Params
     public var hone: HoneParams
-    public var kandinsky: KandinskyParams
     public var ltx: LTXParams
 
-    public init(id: UUID = UUID(), kind: StageKind, enabled: Bool = true, seedvr2: SeedVR2Params = .init(), hone: HoneParams = .init(),
-                kandinsky: KandinskyParams = .init(), ltx: LTXParams = .init()) {
+    public init(id: UUID = UUID(), kind: StageKind, enabled: Bool = true, seedvr2: SeedVR2Params = .init(), hone: HoneParams = .init(), ltx: LTXParams = .init()) {
         self.id = id; self.kind = kind; self.enabled = enabled; self.seedvr2 = seedvr2; self.hone = hone
-        self.kandinsky = kandinsky; self.ltx = ltx
+        self.ltx = ltx
     }
-    enum CodingKeys: String, CodingKey { case id, kind, enabled, seedvr2, hone, kandinsky, ltx }
+    enum CodingKeys: String, CodingKey { case id, kind, enabled, seedvr2, hone, ltx }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         id = try c.decode(UUID.self, forKey: .id); kind = try c.decode(StageKind.self, forKey: .kind)
         enabled = try c.decode(Bool.self, forKey: .enabled)
         seedvr2 = try c.decodeIfPresent(SeedVR2Params.self, forKey: .seedvr2) ?? .init()
         hone = try c.decodeIfPresent(HoneParams.self, forKey: .hone) ?? .init()
-        kandinsky = try c.decodeIfPresent(KandinskyParams.self, forKey: .kandinsky) ?? .init()
         ltx = try c.decodeIfPresent(LTXParams.self, forKey: .ltx) ?? .init()
     }
     public func encode(to e: Encoder) throws {
         var c = e.container(keyedBy: CodingKeys.self)
         try c.encode(id, forKey: .id); try c.encode(kind, forKey: .kind); try c.encode(enabled, forKey: .enabled)
         try c.encode(seedvr2, forKey: .seedvr2); try c.encode(hone, forKey: .hone)
-        // The new families' keys are written only when they matter, so a saved SeedVR2 / Hone stage is byte-identical to the old format.
-        if kind == .kandinsky || kandinsky != .init() { try c.encode(kandinsky, forKey: .kandinsky) }
+        // The LTX key is written only when it matters, so a saved SeedVR2 / Hone stage is byte-identical to the old format.
         if kind == .ltx || ltx != .init() { try c.encode(ltx, forKey: .ltx) }
     }
     public static func seedvr2(_ p: SeedVR2Params = .init()) -> Stage { Stage(kind: .seedvr2, seedvr2: p) }
@@ -326,8 +296,6 @@ public struct Stage: Codable, Equatable, Identifiable, Sendable {
             return ["mode": hone.mode.rawValue, "scale": hone.scale.spec, "noise": hone.noise, "details": hone.details,
                     "sharpen": hone.sharpen, "grain": hone.grain, "grain_size": hone.grainSize, "recover": hone.recover,
                     "stabilise": hone.stabilise, "stab_band": "fine", "stab_radius": 4, "seed": 42]
-        case .kandinsky:
-            return ["scale": kandinsky.scale.rawValue, "seed": seed ?? kandinsky.seed, "batch": batchOverride.map(String.init) ?? kandinsky.batch.spec]
         case .ltx:
             return ["seed": seed ?? ltx.seed, "batch": batchOverride.map(String.init) ?? ltx.batch.spec]
         }

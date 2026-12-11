@@ -55,7 +55,7 @@ public enum NativeStages {
         case "final": try FinalStage(events: events, cancel: cancel).run(job)
         case "stabilise": try StabiliseStage(events: events, cancel: cancel).run(job)
         // Model families the app already names (StageKind) but this build has no engine for: an explicit error, never SeedVR2Engine.
-        case "kandinsky", "ltx": throw EngineError("stage '\(job.stage)' is not available in this build")
+        case "ltx": throw EngineError("stage '\(job.stage)' is not available in this build")
         default: throw EngineError("unknown stage '\(job.stage)'")
         }
     }

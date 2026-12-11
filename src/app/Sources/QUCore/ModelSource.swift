@@ -37,7 +37,7 @@ public enum ModelNeed: Hashable, Sendable {
     }
     public func isInstalled(in m: InstalledModels) -> Bool { keys.allSatisfy { m.installed.contains($0) } }
 
-    /// The models a stage reads, or nil for a stage with no store model (Kandinsky, LTX: not installable yet).
+    /// The models a stage reads, or nil for a stage with no store model (LTX: not installable yet).
     public static func of(_ stage: Stage) -> ModelNeed? {
         switch stage.kind {
         case .seedvr2: .seedvr2(stage.seedvr2.model, stage.seedvr2.precision)
