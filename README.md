@@ -12,10 +12,17 @@ For video it chains two restorers you can tune shot by shot:
   fabric, text. It works on whole shots, so detail stays consistent from frame to frame.
 - **Hone 1.0** is a fast upscaler with denoise, sharpen and film grain controls, set automatically from the shot or by hand.
 
-For stills (**Image** mode) it adds two restorers:
+For stills (**Image** mode) it adds more models, grouped in the model menu by what they are good at:
 
-- **VOSR 2.0** is a one-step generative restorer focused on fine structure and text.
-- **DRCT-L Nomos2** is faithful: it sharpens what is there and invents nothing.
+- **Generative**: **SeedVR2** and **VOSR 2.0**, a one-step restorer focused on fine structure and text.
+- **Photo**: **DRCT-L** (Nomos2 or RealWebPhoto), **DAT-2**, **HAT-L**, **SwinIR-L** and **Real-ESRGAN x4plus**:
+  faithful upscalers that sharpen what is there and invent nothing (x4plus gives a smoother, denoised look).
+- **Anime**: **Real-CUGAN** (five denoise levels), **Anime Video v3**, **HFA2k** (painted look) and
+  **Real-ESRGAN anime 6B**, plus a community group (**AnimeJaNai HD V3**, **4x-AnimeSharp**, **4x-IllustrationJaNai**,
+  **AniScale 2**, **Ani4K v2**) whose non-commercial licences are shown before the download. Real-CUGAN, Anime Video v3 and
+  AnimeJaNai also work on anime video.
+- **Finishing**: **Hone**, which on stills can run its super-resolution step on a small, fast network (*Compact*) or on
+  DRCT (*Fine*).
 
 SeedVR2 and Hone work on stills too. Video and image jobs share one render queue.
 
@@ -24,9 +31,11 @@ SeedVR2 and Hone work on stills too. Video and image jobs share one render queue
 - **Open a clip and pick a preset** by output resolution (720p, 1080p, 4K, 6K, 8K) and quality: *Fast* (Hone only),
   *Balanced* (SeedVR2 3B), *Detail* (SeedVR2 7B sharp) or *Detail Stable* (*Detail* with temporal stabilisation against
   fine-detail shimmer). Every setting stays editable.
-- **Switch to Image mode** with the Video | Image switch in the toolbar, or just drop pictures on the window: SeedVR2,
-  VOSR, DRCT or Hone, ×1 to ×4, any size (rendered in tiles), a whole batch at once. Output as PNG, TIFF 16-bit, JPEG,
-  HEIC or JPEG 2000, next to the source or in a folder you choose.
+- **Switch to Image mode** with the Video | Image switch in the toolbar, or just drop pictures on the window: any of
+  the models above, ×1 to ×4 depending on the model, any size (rendered in tiles), a whole batch at once. Output as
+  PNG, TIFF 16-bit, JPEG, HEIC or JPEG 2000, next to the source or in a folder you choose. Five built-in image presets,
+  every one ending at ×2: *Fast (Hone Compact)*, *Balanced (Hone Fine)*, *Detail (SeedVR2 7B → VOSR 35%)*,
+  *Anime clean (Real-CUGAN)* and *Anime painted (HFA2k)*.
 - **Preview a region** of a still at 100% or 200% through the chosen model before rendering the whole image.
 - **Compare before you commit**: split view, side by side or A/B between the source, a single preview frame, or any
   finished render of the same shot.
@@ -43,12 +52,12 @@ SeedVR2 and Hone work on stills too. Video and image jobs share one render queue
 - **Memory**: Hone runs on any Apple Silicon Mac. SeedVR2 needs about 22 GB to render a 480p shot ×2, and more for bigger
   outputs, so 32 GB of memory or more is recommended. Upscaler shows its estimate for every job and warns before one would not
   fit.
-- **Disk**: 3 to 9 GB per installed SeedVR2 model, 3.5 GB for VOSR (the Models sheet shows the exact numbers). Video renders
-  are ProRes: plan for large files.
+- **Disk**: 3 to 9 GB per installed SeedVR2 model, 3.5 GB for VOSR; the photo and anime networks are much smaller (the Models
+  sheet shows every size). Video renders are ProRes: plan for large files.
 
 ## Install
 
-1. Download `Quantum-Upscaler-1.0.0.dmg`, open it and drag **Quantum Upscaler** onto **Applications**.
+1. Download `Quantum-Upscaler-1.1.0.dmg`, open it and drag **Quantum Upscaler** onto **Applications**.
 2. Upscaler is not notarized yet. The first time, right-click the app and choose **Open**, or clear the quarantine flag once
    with `xattr -dr com.apple.quarantine "/Applications/Quantum Upscaler.app"`.
 3. Launch Upscaler and open a video or an image: drag it onto the window or use **File > Open…** (⌘O).
@@ -66,7 +75,7 @@ earlier file.
 
 Stack models like video stages: a still can go through up to four models in one job (each stage reads the previous stage's output),
 with a per-stage **Mix** (stage 2 and later) that blends the stage back with the previous result. The built-in preset
-*Clean + texture* is VOSR ×4 followed by SeedVR2 3B ×1 at 60 % Mix. A/B and the preview can show any stage's output.
+*Detail* is SeedVR2 7B ×2 followed by VOSR ×1 at 35 % Mix. A/B and the preview can show any stage's output.
 
 ## First run: installing a model
 
@@ -91,6 +100,9 @@ manifest. A cancelled download resumes where it stopped. Hone (5 MB) installs by
 | Hone 1.0 | 5 MB | Fast upscaling with denoise, sharpen and grain, video and stills |
 | VOSR 2.0 | 3.49 GB | Stills: generative, fine structure and text |
 | DRCT-L Nomos2 | 113 MB | Stills: faithful ×2 / ×4 |
+| DRCT-L RealWebPhoto, DAT-2, HAT-L, SwinIR-L, Real-ESRGAN x4plus | see the Models sheet | Stills: photos, ×2 / ×4 |
+| Real-CUGAN, Anime Video v3, HFA2k, Real-ESRGAN anime 6B | see the Models sheet | Anime and illustration, stills (the first two also video) |
+| AnimeJaNai HD V3, 4x-AnimeSharp, 4x-IllustrationJaNai, AniScale 2, Ani4K v2 | see the Models sheet | Anime, community models: non-commercial licences, shown before the download |
 
 ## Where your files are
 
@@ -111,6 +123,10 @@ To remove Upscaler completely, delete the app and that Application Support folde
 | [Real-ESRGAN general x4v3](https://github.com/xinntao/Real-ESRGAN), weights from [mlx-community](https://huggingface.co/mlx-community/Real-ESRGAN-general-x4v3) | Xintao Wang | BSD-3-Clause |
 | [VOSR](https://github.com/CSWRY/VOSR) 2.0 (with DINOv2), published by [quantum-suite](https://huggingface.co/quantum-suite) | CSWRY | Apache-2.0 |
 | [4xNomos2_hq_drct-l](https://huggingface.co/Phips/4xNomos2_hq_drct-l), published by [quantum-suite](https://huggingface.co/quantum-suite) | Philip Hofmann (Phhofm) | CC-BY-4.0 (attribution in the notices) |
+| Photo networks: DRCT-L RealWebPhoto v4, DAT-2 RealWebPhoto v4, HAT-L Nomos8k, SwinIR-L real GAN x4, Real-ESRGAN x4plus | Phhofm; the SwinIR authors; Xintao Wang | CC-BY-4.0; Apache-2.0 (SwinIR-L); BSD-3-Clause (x4plus) |
+| Anime networks: Real-CUGAN, Anime Video v3, Real-ESRGAN anime 6B, HFA2k | bilibili; Xintao Wang; Phhofm | MIT; BSD-3-Clause; BSD-3-Clause; CC-BY-4.0 |
+| Community anime networks: AnimeJaNai HD V3, 4x-AnimeSharp, 4x-IllustrationJaNai | their authors | CC-BY-NC-SA-4.0 (non-commercial), shown before the download |
+| Community anime networks: AniScale 2 Compact, Ani4K v2 Compact | their authors | CC-BY-NC-4.0 (non-commercial), shown before the download |
 
 The full notices ship in the app (`Quantum Upscaler.app/Contents/Resources/THIRD-PARTY-NOTICES.md`). Upscaler itself is Apache-2.0 (see
 [LICENSE](LICENSE)).
