@@ -5,6 +5,7 @@ import os
 import UniformTypeIdentifiers
 import QUCore
 import QuantumModels
+import QuantumUpdates
 
 // MARK: - Window chrome
 
@@ -104,7 +105,7 @@ struct MainView: View {
         .onChange(of: app.tracks) { _, _ in app.syncViewer() }
         .onChange(of: app.trackAID) { _, _ in app.syncViewer() }
         .onChange(of: app.trackBID) { _, _ in app.syncViewer() }
-        .onAppear { app.requestNotificationAuth() }
+        .onAppear { app.requestNotificationAuth(); app.updates.start() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
             if let t = app.tab { app.tabs.update(t.id, notify: false) { $0.frame = app.frame } }
             app.tabs.save()
@@ -392,6 +393,13 @@ struct SettingsPopover: View {
                 if app.installedModels.honeInstalled { Tag(text: "Hone installed", style: .live) }
             }
             Hint(text: "Hone also installs by itself the first time a Hone stage runs.")
+            Divider().overlay(Theme.line)
+            HeaderLabel(text: "Updates")
+            Toggle("Tell me when a new version is available", isOn: Binding(get: { app.updates.isEnabled }, set: { app.updates.isEnabled = $0 }))
+                .toggleStyle(.switch).font(Theme.fontSM())
+            Toggle("Include test versions (release candidates)", isOn: Binding(get: { app.updates.testVersions }, set: { app.updates.testVersions = $0 }))
+                .toggleStyle(.switch).font(Theme.fontSM()).disabled(!app.updates.isEnabled)
+            Hint(text: "Once a day the app asks GitHub for the latest release. It never installs anything.")
             Divider().overlay(Theme.line)
             HeaderLabel(text: "SeedVR2 memory gate")
             Hint(text: "A SeedVR2 stage waits until free + inactive memory >= its estimated peak + the headroom below (capped at 90 % of the RAM). The estimate is refined in calibration.json after every SeedVR2 stage.")
@@ -782,11 +790,42 @@ struct StatusBarView: View {
                 Text("Data \(app.queue.paths.home.path) · \(Int(app.scratchFreeGB)) GB free")
             }
             Spacer()
+            if let update = app.updates.available { UpdateNotice(notifier: app.updates, update: update) }
             if let m = app.image.message, app.mode == .image { Tag(text: m, style: .warn) }
             else if let m = app.queue.lastMessage { Tag(text: m, style: .warn) }
         }
         .font(Theme.fontXS()).foregroundStyle(Theme.faint).lineLimit(1)
         .padding(.horizontal, Theme.s3).frame(height: 34)
         .background(Theme.panel).overlay(Rectangle().fill(Theme.line).frame(height: 1), alignment: .top)
+    }
+}
+
+/// "Update available": one small accent item in the status bar, no window. Click opens Quantum Portal when installed, else the
+/// app's download page; right-click hides this release's notice.
+struct UpdateNotice: View {
+    let notifier: UpdateNotifier
+    let update: AvailableUpdate
+
+    var body: some View {
+        Button {
+            switch notifier.destination {
+            case .portal:
+                if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: QuantumPortal.bundleId) {
+                    NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+                }
+            case .downloadPage(let url): NSWorkspace.shared.open(url)
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "arrow.down.circle").font(.system(size: 11))
+                Text("Update available · \(update.version)")
+            }
+            .foregroundStyle(Theme.accent)
+        }
+        .buttonStyle(.plain)
+        .help("Quantum Upscaler \(update.version) is available. Opens \(notifier.destination == .portal ? "Quantum Portal" : "the download page").")
+        .contextMenu { Button("Hide this notice") { notifier.dismiss() } }
+        .fixedSize().layoutPriority(2)   // never the part that gets truncated
+        .accessibilityIdentifier("status.update")
     }
 }

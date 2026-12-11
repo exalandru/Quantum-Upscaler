@@ -5,6 +5,7 @@ import ImageIO
 import UserNotifications
 import QUCore
 import QuantumModels
+import QuantumUpdates
 
 /// Small image cache for tab and job thumbnails (JPEGs of a few tens of KB).
 @MainActor
@@ -39,6 +40,8 @@ enum ThumbCache {
 @Observable
 final class AppModel: JobNotifier {
     static let shared = AppModel()
+    /// The quiet "Update available" item of the status bar (QuantumUpdates: daily, background, silent offline). The switches are in the settings popover.
+    let updates = UpdateNotifier.standard(app: .qu)
     let queue: QueueController
     let tabs: TabsModel
     let lane: PreviewLane

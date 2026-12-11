@@ -17,7 +17,7 @@ let package = Package(
         // Resources: the SeedVR2 positive text embedding (bf16 safetensors, Apache-2.0), quantum-requirements.json and the third-party notice. The app bundle carries
         // them in Contents/Resources (Makefile); SwiftPM builds (tests, swift run) read them from the resource bundle.
         .target(name: "QUCore", dependencies: [.product(name: "QuantumStore", package: "QuantumKit"), .product(name: "QuantumModels", package: "QuantumKit")], path: "Sources/QUCore", resources: [.copy("Resources")]),
-        .executableTarget(name: "QU", dependencies: ["QUCore", .product(name: "QuantumModels", package: "QuantumKit"), .product(name: "QuantumUI", package: "QuantumKit")], path: "Sources/QU"),
+        .executableTarget(name: "QU", dependencies: ["QUCore", .product(name: "QuantumModels", package: "QuantumKit"), .product(name: "QuantumUI", package: "QuantumKit"), .product(name: "QuantumUpdates", package: "QuantumKit")], path: "Sources/QU"),
         .executableTarget(name: "QUCLI", dependencies: ["QUCore"], path: "Sources/QUCLI"),
         .testTarget(name: "QUCoreTests", dependencies: ["QUCore", .product(name: "QuantumStore", package: "QuantumKit"), .product(name: "QuantumModels", package: "QuantumKit")], path: "Tests/QUCoreTests"),
     ]
