@@ -4,6 +4,11 @@ import AppKit
 /// Finder "Open With" / `open -a "Quantum Upscaler" clip.mov` / dock drops arrive here as one batch (a WindowGroup's onOpenURL
 /// would be called per file and open a window for each).
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// A model downloading: warn first (Quit pauses it, the next launch offers Resume; Keep downloading stays).
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        MainActor.assumeIsolated { AppModel.shared.models.terminateReply() }
+    }
+
     /// No engine process may outlive the app: the warm preview servers are stopped, and the running queue step and a one-shot preview
     /// render are signalled (SIGTERM to their process group). The queue job is left as a crash would leave it.
     func applicationWillTerminate(_ notification: Notification) {

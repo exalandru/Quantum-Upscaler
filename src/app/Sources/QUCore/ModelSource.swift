@@ -214,6 +214,9 @@ public final class ModelSource {
         guard var target = self.row(for: need) else { throw ModelSourceError.notInCatalogue(need.title) }
         if !target.inCatalogue { await models.refreshCatalogue(); target = self.row(for: need) ?? target }
         let rowId = target.id
+        // Another app (the Portal, Image Studio) is downloading it: wait for that instead of starting a second download.
+        while models.externalDownloads[rowId] != nil { try await Task.sleep(nanoseconds: 300_000_000) }
+        if need.isInstalled(in: installed) { onProgress?(1); return }
         models.select(rowId, need.variant)
         models.get(rowId)
         // `get` either starts the transfer, or records why it did not (space, catalogue, licence). A licence step appears after
