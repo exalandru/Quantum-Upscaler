@@ -35,17 +35,17 @@ public enum ImagePresetError: Error, Equatable, LocalizedError {
 }
 
 public enum ImagePresets {
-    /// The mockup's five: Fast = Hone Compact ×4, Balanced = Hone Fine ×4, Detail = VOSR ×4 → SeedVR2 3B ×1 at Mix 60 %, Anime clean = Real-CUGAN ×2
-    /// (Conservative), Anime painted = HFA2k ×4 (Full weights).
+    /// The five built-ins, every one ending at ×2 overall: Fast = Hone Compact ×2, Balanced = Hone Fine ×2, Detail = SeedVR2 7B ×2 → VOSR ×1 at Mix 35 %,
+    /// Anime clean = Real-CUGAN ×2 (Conservative), Anime painted = HFA2k Compact ×2 (the x2 weights; Full is x4-native).
     public static let builtIns: [ImagePreset] = [
-        ImagePreset(name: "Fast (Hone Compact)", settings: ImageJobSettings(stages: [ImageStageSettings(model: .hone, scale: 4, honeNet: .compact)], format: .png), builtIn: true),
-        ImagePreset(name: "Balanced (Hone Fine)", settings: ImageJobSettings(stages: [ImageStageSettings(model: .hone, scale: 4, honeNet: .fine)], format: .png), builtIn: true),
-        ImagePreset(name: "Detail (VOSR → SeedVR2)", settings: ImageJobSettings(stages: [
-            ImageStageSettings(model: .vosr, scale: 4),
-            ImageStageSettings(model: .seedvr2, seedModel: .b3, precision: .q8, scale: 1, mix: 0.6),
+        ImagePreset(name: "Fast (Hone Compact)", settings: ImageJobSettings(stages: [ImageStageSettings(model: .hone, scale: 2, honeNet: .compact)], format: .png), builtIn: true),
+        ImagePreset(name: "Balanced (Hone Fine)", settings: ImageJobSettings(stages: [ImageStageSettings(model: .hone, scale: 2, honeNet: .fine)], format: .png), builtIn: true),
+        ImagePreset(name: "Detail (SeedVR2 7B → VOSR 35%)", settings: ImageJobSettings(stages: [
+            ImageStageSettings(model: .seedvr2, seedModel: .b7, precision: .q8, scale: 2),
+            ImageStageSettings(model: .vosr, scale: 1, mix: 0.35),
         ], format: .png), builtIn: true),
         ImagePreset(name: "Anime clean (Real-CUGAN)", settings: ImageJobSettings(stages: [ImageStageSettings(model: .cugan, scale: 2, cuganDenoise: .conservative)], format: .png), builtIn: true),
-        ImagePreset(name: "Anime painted (HFA2k)", settings: ImageJobSettings(stages: [ImageStageSettings(model: .hfa2k, scale: 4, hfa2k: .full)], format: .png), builtIn: true),
+        ImagePreset(name: "Anime painted (HFA2k)", settings: ImageJobSettings(stages: [ImageStageSettings(model: .hfa2k, scale: 2, hfa2k: .compact)], format: .png), builtIn: true),
     ]
     static var builtInNames: Set<String> { Set(builtIns.map(\.name)) }
 

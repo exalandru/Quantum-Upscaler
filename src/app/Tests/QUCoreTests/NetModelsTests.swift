@@ -153,12 +153,15 @@ final class NetModelsTests: XCTestCase {
 
     func testPresetsAreTheMockupsFive() {
         let p = ImagePresets.builtIns
-        XCTAssertEqual(p.map(\.name), ["Fast (Hone Compact)", "Balanced (Hone Fine)", "Detail (VOSR → SeedVR2)", "Anime clean (Real-CUGAN)", "Anime painted (HFA2k)"])
+        XCTAssertEqual(p.map(\.name), ["Fast (Hone Compact)", "Balanced (Hone Fine)", "Detail (SeedVR2 7B → VOSR 35%)", "Anime clean (Real-CUGAN)", "Anime painted (HFA2k)"])
         XCTAssertEqual(p[0].settings.stages.map { [$0.model, $0.honeNet == .compact ? .hone : .vosr] }, [[.hone, .hone]])
         XCTAssertEqual(p[1].settings.stages[0].honeNet, .fine); XCTAssertEqual(p[1].settings.stages[0].requestedNeed, .net("drct-l-realwebphoto-v4"))
-        XCTAssertEqual(p[2].settings.stages.map(\.model), [.vosr, .seedvr2]); XCTAssertEqual(p[2].settings.stages[1].mix, 0.6)
+        XCTAssertEqual(p[2].settings.stages.map(\.model), [.seedvr2, .vosr]); XCTAssertEqual(p[2].settings.stages[0].seedModel, .b7)
+        XCTAssertEqual(p[2].settings.stages.map(\.scale), [2, 1]); XCTAssertEqual(p[2].settings.stages[1].mix, 0.35)
         XCTAssertEqual(p[3].settings.stages[0].netID, "realcugan-up2x-conservative")
-        XCTAssertEqual(p[4].settings.stages[0].netID, "4xhfa2k"); XCTAssertEqual(p[4].settings.stages[0].scale, 4)
+        XCTAssertEqual(p[4].settings.stages[0].netID, "2xhfa2kcompact"); XCTAssertEqual(p[4].settings.stages[0].scale, 2)
+        // Every built-in ends at x2 overall (the product of its stage scales).
+        XCTAssertTrue(p.allSatisfy { $0.settings.stages.filter(\.enabled).map(\.scale).reduce(1, *) == 2 }, "every built-in preset ends at x2")
         XCTAssertTrue(p.allSatisfy { $0.builtIn && $0.settings.format == .png })
     }
 

@@ -542,10 +542,12 @@ final class ImageCoreTests: XCTestCase {
     }
 
     func testImagePresetsBuiltInsUserFilesAndVideoLoaderIsolation() throws {
-        XCTAssertEqual(ImagePresets.builtIns.map(\.name), ["Fast (Hone Compact)", "Balanced (Hone Fine)", "Detail (VOSR → SeedVR2)", "Anime clean (Real-CUGAN)", "Anime painted (HFA2k)"])
+        XCTAssertEqual(ImagePresets.builtIns.map(\.name), ["Fast (Hone Compact)", "Balanced (Hone Fine)", "Detail (SeedVR2 7B → VOSR 35%)", "Anime clean (Real-CUGAN)", "Anime painted (HFA2k)"])
         let ct = ImagePresets.builtIns[2].settings.stages
-        XCTAssertEqual(ct.map(\.model), [.vosr, .seedvr2]); XCTAssertEqual(ct.map(\.scale), [4, 1])
-        XCTAssertEqual(ct[1].seedModel, .b3); XCTAssertEqual(ct[1].mix, 0.6); XCTAssertEqual(ct[0].mix, 1)
+        XCTAssertEqual(ct.map(\.model), [.seedvr2, .vosr]); XCTAssertEqual(ct.map(\.scale), [2, 1])
+        XCTAssertEqual(ct[0].seedModel, .b7); XCTAssertEqual(ct[0].mix, 1); XCTAssertEqual(ct[1].mix, 0.35)
+        // Every built-in ends at x2 overall.
+        for p in ImagePresets.builtIns { XCTAssertEqual(p.settings.stages.filter(\.enabled).map(\.scale).reduce(1, *), 2, p.name) }
         XCTAssertTrue(ImagePresets.builtIns.allSatisfy { $0.builtIn && $0.settings.format == .png })
         let dir = paths.imagePresetsDir
         var s = ImageJobSettings(model: .hone, scale: 4, format: .jpeg, quality: 0.6); s.stages[0].hone.mode = .manual; s.stages[0].hone.grain = 0.05
