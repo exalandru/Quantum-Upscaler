@@ -430,6 +430,14 @@ struct QueueView: View {
                     .help(q.running ? "Pause after the running job" : "Run the queue")
             }
             .padding(.init(top: Theme.s3, leading: Theme.s3, bottom: Theme.s2, trailing: Theme.s3))
+            if let notice = app.unreadableNotice {
+                VStack(alignment: .leading, spacing: 4) {
+                    Hint(text: notice)
+                    Button("Show jobs folder") { NSWorkspace.shared.open(app.queue.paths.jobsDir) }.buttonStyle(QUButtonStyle(kind: .ghost))
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.init(top: 0, leading: Theme.s3, bottom: Theme.s2, trailing: Theme.s3))
+            }
             ScrollView {
                 LazyVStack(spacing: Theme.s2) {
                     if jobs.isEmpty {

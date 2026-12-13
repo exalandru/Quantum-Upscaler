@@ -61,6 +61,8 @@ public final class QueueController {
     /// settings.json (default output folder).
     public var settings: AppSettings { didSet { try? settings.save(to: paths.settingsFile) } }
     public var lastMessage: String?
+    /// Folders in the jobs folder whose `job.json` this version cannot read (kept on disk, untouched); shown as one line in the queue.
+    public private(set) var unreadableJobIDs: [String] = []
 
     @ObservationIgnored public let paths: Paths
     @ObservationIgnored public let store: JobStore
@@ -108,7 +110,9 @@ public final class QueueController {
     }
 
     public func loadFromDisk() {
-        jobs = store.loadAll()
+        let report = store.loadAllReport()
+        jobs = report.jobs
+        unreadableJobIDs = report.unreadable
         for j in jobs where j.state == .ready { try? store.save(j) }   // persist the running -> ready demotion
     }
 

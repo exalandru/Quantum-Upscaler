@@ -130,6 +130,12 @@ public enum MediaProbe {
             let dims = fd.map { CMVideoFormatDescriptionGetDimensions($0) } ?? CMVideoDimensions(width: 0, height: 0)
             var (w, h) = (Int(dims.width), Int(dims.height))
             if w == 0 || h == 0 { let s = try await track.load(.naturalSize); (w, h) = (Int(s.width), Int(s.height)) }
+            // the size the engine will write: it applies the track's rotation, so a portrait phone clip reports its display size
+            let transform = try await track.load(.preferredTransform)
+            guard let orientation = DisplayOrientation.resolve(codedWidth: w, codedHeight: h, transform: transform) else {
+                throw ProbeError(message: "Upscaler cannot read \(url.lastPathComponent): its picture is rotated by an angle that is not a multiple of 90 degrees. Re-export it upright (ProRes, H.264 or HEVC) first.")
+            }
+            (w, h) = (orientation.displayWidth, orientation.displayHeight)
             let fps = fpsString(minFrameDuration: try await track.load(.minFrameDuration), nominal: try await track.load(.nominalFrameRate))
             let frames = try await sampleTimes(asset, track, url).count
             guard frames > 0 else { throw ProbeError(message: "No frames in \(url.lastPathComponent)") }
@@ -173,6 +179,7 @@ public enum MediaProbe {
                 let asset = AVURLAsset(url: url)
                 let times = try await sampleTimes(asset, try await videoTrack(asset, url), url)
                 let g = AVAssetImageGenerator(asset: asset)
+                g.appliesPreferredTrackTransform = true      // the thumbnail is upright like the output; `info` has the display size
                 g.requestedTimeToleranceBefore = .zero; g.requestedTimeToleranceAfter = .zero
                 g.maximumSize = CGSize(width: 640, height: CGFloat(max(2, (640 * h / max(w, 1)) / 2 * 2)))
                 return try await g.image(at: times[min(mid, times.count - 1)]).image

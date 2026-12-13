@@ -83,6 +83,15 @@ public enum MediaIO {
         throw EngineError("Upscaler cannot read \(name): it has no video track that macOS (AVFoundation) can decode. Convert it to ProRes, H.264 or HEVC in a .mov / .mp4 first.")
     }
 
+    /// The display orientation of the track (`preferredTransform`), or the refusal for a transform that is not a multiple of 90 degrees.
+    static func orientation(of track: AVAssetTrack, codedWidth: Int, codedHeight: Int, path: String) async throws -> DisplayOrientation {
+        let t = try await track.load(.preferredTransform)
+        guard let o = DisplayOrientation.resolve(codedWidth: codedWidth, codedHeight: codedHeight, transform: t) else {
+            throw EngineError("Upscaler cannot read \((path as NSString).lastPathComponent): its picture is rotated by an angle that is not a multiple of 90 degrees. Re-export it upright (ProRes, H.264 or HEVC) first.")
+        }
+        return o
+    }
+
     // ------------------------------------------------------------------------------------------------------------ probe
     /// Colour names in the vocabulary of the stored jobs from the track's format description (`smpte170m`, `bt709`, `tv` / `pc`, ...).
     static func colourNames(_ fd: CMFormatDescription?) -> (matrix: String?, primaries: String?, transfer: String?, range: String) {
@@ -129,6 +138,9 @@ public enum MediaIO {
             let dims = fd.map { CMVideoFormatDescriptionGetDimensions($0) } ?? CMVideoDimensions(width: 0, height: 0)
             var (w, h) = (Int(dims.width), Int(dims.height))
             if w == 0 || h == 0 { let s = try await track.load(.naturalSize); (w, h) = (Int(s.width), Int(s.height)) }
+            // the size the engine will produce: the rotation of the track is applied, so a portrait phone clip reports its display size
+            let o = try await orientation(of: track, codedWidth: w, codedHeight: h, path: path)
+            (w, h) = (o.displayWidth, o.displayHeight)
             let fps = fpsString(minFrameDuration: try await track.load(.minFrameDuration), nominal: try await track.load(.nominalFrameRate))
             let c = colourNames(fd)
             return MediaInfo(width: w, height: h, fps: fps, frames: try await sampleTimes(asset, track).count, colorSpace: c.matrix, colorRange: c.range)
@@ -247,15 +259,16 @@ public enum MediaIO {
     /// Decodes `count` frames from `start` (0 = to the end) into full-range rgb48le frames, calling `each` per frame. Frame i is the i-th
     /// presentation-order frame of the first video track (edit lists honoured by AVAssetReader). Throwing from `each` stops the decode.
     public static func readFrames(_ path: String, info: MediaInfo, start: Int, count: Int, each: (Data) throws -> Void) throws {
-        let (asset, track, range) = try blocking { () async throws -> (AVURLAsset, AVAssetTrack, CMTimeRange) in
+        let (asset, track, range, transform) = try blocking { () async throws -> (AVURLAsset, AVAssetTrack, CMTimeRange, CGAffineTransform) in
             let asset = AVURLAsset(url: URL(fileURLWithPath: path))
             let track = try await videoTrack(asset, path: path)
-            guard start > 0 || count > 0 else { return (asset, track, CMTimeRange(start: .zero, duration: .positiveInfinity)) }
+            let transform = try await track.load(.preferredTransform)
+            guard start > 0 || count > 0 else { return (asset, track, CMTimeRange(start: .zero, duration: .positiveInfinity), transform) }
             // a start inside the file: reader time range from the exact sample timestamps (the decoder still starts at the preceding keyframe)
             let times = try await sampleTimes(asset, track)
             guard start < times.count else { throw EngineError("start frame \(start) is past the end of \(path) (\(times.count) frames)") }
             let end = count > 0 && start + count < times.count ? times[start + count] : CMTime.positiveInfinity
-            return (asset, track, CMTimeRange(start: times[start], end: end))
+            return (asset, track, CMTimeRange(start: times[start], end: end), transform)
         }
         let expected = count > 0 ? count : max(info.frames - start, 0)
         let reader = try AVAssetReader(asset: asset)
@@ -272,7 +285,11 @@ public enum MediaIO {
             guard let pb = CMSampleBufferGetImageBuffer(sb) else { continue }
             // the reader trims decoded output to `timeRange` (measured); never hand out a frame before the window regardless
             if start > 0, CMTimeCompare(CMSampleBufferGetPresentationTimeStamp(sb), range.start) < 0 { continue }
-            do { try each(try rgb48(from: pb, matrix: m, fullRange: false)) } catch { reader.cancelReading(); throw error }
+            // the reader returns coded pixels; the track's rotation is applied here so every stage sees the picture upright
+            guard let o = DisplayOrientation.resolve(codedWidth: CVPixelBufferGetWidth(pb), codedHeight: CVPixelBufferGetHeight(pb), transform: transform) else {
+                reader.cancelReading(); throw EngineError("cannot decode \((path as NSString).lastPathComponent): its rotation is not a multiple of 90 degrees")
+            }
+            do { try each(o.apply(toRGB48: try rgb48(from: pb, matrix: m, fullRange: false))) } catch { reader.cancelReading(); throw error }
             n += 1
         }
         if n < expected {

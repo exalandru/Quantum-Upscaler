@@ -170,12 +170,13 @@ extension Paths {
 
 /// Synthetic ProRes clips for the tests (AVAssetWriter; the queue and probe tests need real files, nothing external generates them).
 enum TestClips {
-    static func write(_ path: String, width: Int, height: Int, frames: Int, fps: Int32 = 24, audioSeconds: Double = 0) throws {
+    static func write(_ path: String, width: Int, height: Int, frames: Int, fps: Int32 = 24, audioSeconds: Double = 0, transform: CGAffineTransform = .identity) throws {
         try? FileManager.default.removeItem(atPath: path)
         let wr = try AVAssetWriter(outputURL: URL(fileURLWithPath: path), fileType: .mov)
         let vin = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.proRes422, AVVideoWidthKey: width, AVVideoHeightKey: height,
             AVVideoColorPropertiesKey: [AVVideoColorPrimariesKey: AVVideoColorPrimaries_SMPTE_C, AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
                                         AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_601_4]])
+        vin.transform = transform
         let ad = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: vin, sourcePixelBufferAttributes: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: width, kCVPixelBufferHeightKey as String: height])
         wr.add(vin)

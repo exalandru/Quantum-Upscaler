@@ -47,6 +47,23 @@ final class MediaProbeTests: XCTestCase {
         XCTAssertEqual([img.pixelsWide, img.pixelsHigh], [640, 360])
     }
 
+    func testProbeReportsTheDisplaySizeOfRotatedClips() throws {
+        let dir = tmp(); defer { try? FileManager.default.removeItem(at: dir) }
+        // 128 x 72 coded; the transforms of a portrait phone clip (90, 270) swap the size, 180 does not
+        for (name, t, expected) in [("r90", CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: 72, ty: 0), [72, 128]),
+                                    ("r270", CGAffineTransform(a: 0, b: -1, c: 1, d: 0, tx: 0, ty: 128), [72, 128]),
+                                    ("r180", CGAffineTransform(a: -1, b: 0, c: 0, d: -1, tx: 128, ty: 72), [128, 72])] {
+            let clip = dir.appendingPathComponent("\(name).mov")
+            try TestClips.write(clip.path, width: 128, height: 72, frames: 3, transform: t)
+            let info = try MediaProbe.probe(clip)
+            XCTAssertEqual([info.width, info.height], expected, name)
+            let jpg = dir.appendingPathComponent("\(name).jpg")
+            try MediaProbe.thumbnail(of: clip, info: info, to: jpg)
+            let img = try XCTUnwrap(NSImage(data: try Data(contentsOf: jpg))?.representations.first)
+            XCTAssertEqual(img.pixelsWide > img.pixelsHigh, expected[0] > expected[1], "thumbnail orientation \(name)")
+        }
+    }
+
     func testUnsupportedAndMissingFilesAreRefusedByName() throws {
         let dir = tmp(); defer { try? FileManager.default.removeItem(at: dir) }
         let bad = dir.appendingPathComponent("rushes.mkv")

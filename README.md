@@ -73,6 +73,10 @@ look at (at 100% or 200%) renders through the model, split against the source. *
 images (⌘-click or Shift-click to select several). Output names follow `{name}_{model}_{scale}` and never overwrite an
 earlier file.
 
+Still-image output is 8-bit PNG (also JPEG and HEIC; only TIFF 16-bit keeps 16 bits per channel). Transparency is
+flattened: a picture with an alpha channel comes back without one, on black. Metadata (EXIF, GPS, IPTC, XMP) is not kept;
+the colour profile of an RGB source is.
+
 Stack models like video stages: a still can go through up to four models in one job (each stage reads the previous stage's output),
 with a per-stage **Mix** (stage 2 and later) that blends the stage back with the previous result. The built-in preset
 *Detail* is SeedVR2 7B ×2 followed by VOSR ×1 at 35 % Mix. A/B and the preview can show any stage's output.
@@ -133,7 +137,10 @@ The full notices ship in the app (`Quantum Upscaler.app/Contents/Resources/THIRD
 
 ## Building from source
 
-You need Xcode with its Metal Toolchain component (`xcodebuild -downloadComponent MetalToolchain`), nothing else.
+You need Xcode with its Metal Toolchain component (`xcodebuild -downloadComponent MetalToolchain`) and one more
+checkout: the app depends on the shared Swift package QuantumKit, which must sit next to this repository as a sibling
+directory `../QuantumKit` (https://github.com/exalandru/Quantum-Kit, clone it there before the first build). The app
+package refers to it by that relative path.
 
 ```sh
 make app       # dist/Quantum Upscaler.app
@@ -142,6 +149,10 @@ make dmg       # dist/Quantum-Upscaler-<version>.dmg
 make test      # engine and app test suites
 make help      # every target
 ```
+
+The built app checks for a new version once a day with one request to `api.github.com` (the releases of this project).
+To turn it off, open Settings (the gear in the toolbar) and switch off "Tell me when a new version is available"; no
+request is made after that.
 
 All media I/O uses the AVFoundation, VideoToolbox, CoreVideo and ImageIO frameworks of macOS, so there is no third-party
 media tool to build or bundle. Sources macOS cannot open (MKV, AVI, MXF, TS, DNxHD, ...) are refused with a message that

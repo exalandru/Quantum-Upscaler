@@ -87,17 +87,37 @@ public final class TabsModel {
     public func thumbnailURL(_ id: UUID) -> URL? { thumbsDir?.appendingPathComponent("\(id.uuidString).jpg") }
 
     // MARK: persistence
+    /// Tab entries of `tabs.json` this version cannot read (a stage kind it does not know, a field of the wrong shape). They are kept
+    /// as they were read and written back by `save()`, so a newer version still finds them; they are never shown or edited here.
+    @ObservationIgnored private var unreadableEntries: [Any] = []
+    public private(set) var unreadableCount = 0
+
     public func save() {
         guard let file else { return }
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if let d = try? JobStore.encoder().encode(TabsFile(activeID: activeID, tabs: tabs)) { try? JobStore.atomicWrite(d, to: file) }
+        guard var data = try? JobStore.encoder().encode(TabsFile(activeID: activeID, tabs: tabs)) else { return }
+        if !unreadableEntries.isEmpty, var root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+            root["tabs"] = ((root["tabs"] as? [Any]) ?? []) + unreadableEntries
+            if let merged = try? JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys]) { data = merged }
+        }
+        try? JobStore.atomicWrite(data, to: file)
     }
 
-    /// Restores the tabs; files that no longer exist are dropped.
+    /// Restores the tabs; files that no longer exist are dropped. Each tab is decoded on its own: an unreadable one is counted in
+    /// `unreadableCount` and kept for `save()`, the others load as usual.
     public func load(fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }) {
-        guard let file, let d = try? Data(contentsOf: file), let f = try? JobStore.decoder().decode(TabsFile.self, from: d) else { return }
-        tabs = f.tabs.filter { fileExists($0.shotPath) }
-        activeID = tabs.contains { $0.id == f.activeID } ? f.activeID : tabs.first?.id
+        unreadableEntries = []; unreadableCount = 0
+        guard let file, let d = try? Data(contentsOf: file),
+              let root = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any], let entries = root["tabs"] as? [Any] else { return }
+        var readable: [DocTab] = []
+        for e in entries {
+            if JSONSerialization.isValidJSONObject(e), let data = try? JSONSerialization.data(withJSONObject: e),
+               let t = try? JobStore.decoder().decode(DocTab.self, from: data) { readable.append(t) } else { unreadableEntries.append(e) }
+        }
+        unreadableCount = unreadableEntries.count
+        let active = (root["activeID"] as? String).flatMap { UUID(uuidString: $0) }
+        tabs = readable.filter { fileExists($0.shotPath) }
+        activeID = tabs.contains { $0.id == active } ? active : tabs.first?.id
     }
 
     // MARK: open / close

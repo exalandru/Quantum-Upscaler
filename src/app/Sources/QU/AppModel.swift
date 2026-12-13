@@ -64,6 +64,8 @@ final class AppModel: JobNotifier {
     var installedModels: InstalledModels { queue.models.installed }
     var modelStatus: [SystemInfo.ModelStatus] { SystemInfo.modelStatus(models: installedModels) }
     var scratchFreeGB = 0.0
+    /// One line when saved jobs or tabs were written by a version this one cannot read (nil when none).
+    var unreadableNotice: String? { UnreadableSaved.sentence(jobs: queue.unreadableJobIDs.count, tabs: tabs.unreadableCount) }
 
     // viewer
     var viewerMode: ViewerMode = .split { didSet { if viewerMode != .ab { abShowsB = true } } }

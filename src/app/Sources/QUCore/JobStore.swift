@@ -31,17 +31,29 @@ public final class JobStore: @unchecked Sendable {
 
     public func load(_ id: String) throws -> Job { try Self.decoder().decode(Job.self, from: Data(contentsOf: jobFile(id))) }
 
+    /// What `loadAllReport` found: the readable jobs, and the ids of folders that hold a `job.json` this version cannot read.
+    public struct LoadReport: Sendable {
+        public var jobs: [Job]
+        public var unreadable: [String]
+    }
+
     /// All jobs on disk; a job that was `running` when the app died comes back as `ready` (resumes at its first unfinished step).
-    public func loadAll() -> [Job] {
+    /// Each job is decoded on its own: one that this version cannot read (an unknown stage kind or model, a field of the wrong shape, a
+    /// truncated file) is reported by id and its folder is never touched. A job whose chain holds a stage this version does not know is
+    /// unreadable as a whole, so a chain is never run with a stage silently removed. A folder without a `job.json` is not a job.
+    public func loadAllReport() -> LoadReport {
         let ids = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
-        var out: [Job] = []
-        for id in ids where !id.hasPrefix(".") {
-            guard var job = try? load(id) else { continue }
+        var out: [Job] = [], unreadable: [String] = []
+        for id in ids.sorted() where !id.hasPrefix(".") {
+            guard FileManager.default.fileExists(atPath: jobFile(id).path) else { continue }
+            guard var job = try? load(id) else { unreadable.append(id); continue }
             if job.state == .running { job.state = .ready }
             out.append(job)
         }
-        return out.sorted { ($0.order, $0.createdAt) < ($1.order, $1.createdAt) }
+        return LoadReport(jobs: out.sorted { ($0.order, $0.createdAt) < ($1.order, $1.createdAt) }, unreadable: unreadable)
     }
+
+    public func loadAll() -> [Job] { loadAllReport().jobs }
 
     public func delete(_ id: String) { try? FileManager.default.removeItem(at: dir(id)) }
 }
