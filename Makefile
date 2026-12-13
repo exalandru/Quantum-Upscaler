@@ -6,7 +6,7 @@ APPDIR    := $(ROOT)/src/app
 APPNAME   := Quantum Upscaler.app
 APP       := $(DIST)/$(APPNAME)
 
-.PHONY: help build app test test-engine test-app install dmg run clean
+.PHONY: release help build app test test-engine test-app install dmg run clean
 
 help:
 	@printf '%s\n' \
@@ -51,6 +51,12 @@ dmg: app
 
 run: app
 	open "$(APP)"
+
+# The only way to build what gets published: the kind of release is explicit (PRERELEASE=rc.N, or PRERELEASE= for a final), the tree is
+# committed, and ../QuantumKit sits on the tag of QUANTUMKIT_VERSION (scripts/release-guard.sh).
+release:
+	@scripts/release-guard.sh "$(origin PRERELEASE)"
+	$(MAKE) dmg
 
 clean:
 	rm -rf "$(DIST)" "$(ROOT)/build" "$(ENGINEDIR)/.build" "$(APPDIR)/.build"
