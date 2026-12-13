@@ -77,7 +77,7 @@ sync
 hdiutil detach "$MOUNTPOINT" -quiet
 MOUNTPOINT=""
 hdiutil convert "$RW" -format UDZO -imagekey zlib-level=9 -quiet -o "$DMG"
-codesign --force --sign - "$DMG" >/dev/null 2>&1 || echo "warning: ad-hoc signing the image failed; it still mounts"
+"$ROOT/scripts/sign.sh" dmg "$DMG"   # ad-hoc, or Developer ID + notarization on a release
 hdiutil verify -quiet "$DMG"
 
 echo "==> $DMG ($(du -h "$DMG" | cut -f1))"

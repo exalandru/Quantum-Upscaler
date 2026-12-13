@@ -35,5 +35,5 @@ app: engine
 	cp $(ROOT)/assets/icons/icon.icns "$(APP)/Contents/Resources/AppIcon.icns"
 	# The QuantumKit packages' resources (QuantumModels: the suite icons; QuantumUI) are read through their SwiftPM resource bundles.
 	cp -R "$$(swift build -c release --show-bin-path)"/QuantumKit_*.bundle "$(APP)/Contents/Resources/"
-	codesign --force --deep -s - "$(APP)"
+	"$(ROOT)/scripts/sign.sh" app "$(APP)"
 	@echo "built $(APP)"
