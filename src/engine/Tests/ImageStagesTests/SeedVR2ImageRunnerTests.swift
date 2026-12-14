@@ -173,7 +173,7 @@ final class SeedVR2ImageRunnerGPUTests: MLXTestCase {
         }
     }
 
-    /// (b) the same image with `tileSize: 256` (brief B1d §1). Output 512x384; TilePlan
+    /// (b) the same image with `tileSize: 256`. Output 512x384; TilePlan
     /// (512,384,tile 256,overlap 128) is 3x2 = 6 tiles, and since `tileSize != 0` the runner must
     /// NOT single-pass. Asserts: progress reports tiles == 6, output 512x384, finite, mean within
     /// 0.05, and no visible seam: the mean absolute adjacent-column difference across each internal

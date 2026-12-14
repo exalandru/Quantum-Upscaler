@@ -70,7 +70,7 @@ public final class PhotoServerRunner: ImageRunning, @unchecked Sendable {
 }
 
 /// Dispatches by `request.model` and keeps ONE model resident: before a run on model X every other
-/// runner is unloaded (brief B1e §4). Called from the server's worker thread only.
+/// runner is unloaded. Called from the server's worker thread only.
 public final class ModelRouter: ImageRunning, @unchecked Sendable {
     public let runners: [String: ImageRunning]
     /// Models unloaded by the router because another model was requested (for tests/logs).

@@ -3,7 +3,7 @@ import MLX
 import Imaging
 import SeedVR2MLX
 
-/// Engine version, baked as a constant from the repo `VERSION` file (brief B1d §2).
+/// Engine version, baked as a constant from the repo `VERSION` file.
 public let imageEngineVersion = "0.1.0"
 
 // MARK: - IO abstractions (injected; stdout in production, collectors in tests)
@@ -114,7 +114,7 @@ public final class ScriptedInput: EngineInput, @unchecked Sendable {
 
 // MARK: - Runner abstraction
 
-/// The image runner behind a protocol so tests use a stub (brief B1d §2). It renders ONE stage (a model on a picture in memory);
+/// The image runner behind a protocol so tests use a stub. It renders ONE stage (a model on a picture in memory);
 /// `ImageChain` chains the stages. The server confines every call to its worker thread; conformances must be thread-safe for
 /// `isLoaded` or rely on that confinement (marked @unchecked Sendable).
 public protocol ImageRunning: AnyObject, Sendable {
@@ -146,7 +146,7 @@ public final class ParentWatcher: @unchecked Sendable {
 /// (parent-gone poll every ~1 s, idle timeout) and returns the exit code.
 public final class EngineServer: @unchecked Sendable {
     public struct Config: Sendable {
-        /// Exit 0 after this many seconds with nothing queued or running (brief default 900).
+        /// Exit 0 after this many seconds with nothing queued or running (default 900).
         public var idleExitSeconds: Double
         /// Returns true when the parent process is gone (default: `getppid()` changed since the
         /// first check).
@@ -442,7 +442,7 @@ public final class EngineServer: @unchecked Sendable {
 
     // MARK: Errors / emission
 
-    /// File I/O classification for the `error` event code (brief: file I/O -> `io`, else internal).
+    /// File I/O classification for the `error` event code (file I/O -> `io`, else internal).
     static func isFileIO(_ error: Error) -> Bool {
         if error is ImageFileError { return true }
         if let e = error as? EngineError, e.message.contains("file not found") { return true }

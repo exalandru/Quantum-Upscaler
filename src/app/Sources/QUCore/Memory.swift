@@ -14,7 +14,7 @@ public struct MemoryPoint: Codable, Equatable, Sendable {
 }
 
 /// peakGB ~ a + b * P + c * P * B  (P = output Mpx per frame, B = batch). Least-squares fit on measured points.
-/// 7B sharp with tiled VAE; the seed points were measured on this machine (96 GB Mac Studio).
+/// 7B sharp with tiled VAE; the seed points were measured on a 96 GB Mac Studio.
 public struct MemoryModel: Equatable, Sendable {
     public var points: [MemoryPoint]
     public private(set) var coefficients: [Double]

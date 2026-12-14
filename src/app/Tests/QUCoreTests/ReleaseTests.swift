@@ -39,7 +39,7 @@ final class PortablePathsTests: XCTestCase {
         var paths = Paths.testing(home: root)
         let q = QueueController(paths: paths, models: offlineSource(root))
         let info = ShotInfo(width: 854, height: 480, fps: "24/1", frames: 21, duration: 1)
-        var j = Job(shotPath: "/Volumes/Card/clip.mov", info: info, pipeline: [.hone()])
+        var j = Job(shotPath: "/media/card/clip.mov", info: info, pipeline: [.hone()])
         XCTAssertEqual(q.outputFolder(for: j).path, paths.rendersDir.path, "not next to the source any more")
         q.settings.outputFolder = "/tmp/renders"
         XCTAssertEqual(q.outputFolder(for: j).path, "/tmp/renders")

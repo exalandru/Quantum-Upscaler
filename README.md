@@ -158,3 +158,5 @@ All media I/O uses the AVFoundation, VideoToolbox, CoreVideo and ImageIO framewo
 media tool to build or bundle. Sources macOS cannot open (MKV, AVI, MXF, TS, DNxHD, ...) are refused with a message that
 names the file: convert them to ProRes, H.264 or HEVC first. The app lives in `src/app` and the MLX engine that runs every stage in `src/engine`. The app also ships a command line,
 `Quantum Upscaler.app/Contents/MacOS/qu-cli`, with the same queue and model installer (`qu-cli help`).
+
+Parity tests and golden captures need upstream checkpoints: set `QUANTUM_DEV_DATA` to the folder that holds them; without it those tests skip.

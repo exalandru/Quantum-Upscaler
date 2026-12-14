@@ -20,7 +20,7 @@ Output per model, in <out>/<model>/ (the QU_GOLDENS layout, safetensors in NHWC 
   f64_<fixture>        the same network and input in float64 (sensitivity run, values stored as float32)
   meta.json            cases, tile settings, sha256 of every reference file and of the checkpoint, torch version, cross-check
 
-usage: anime_capture.py <model> --src <checkpoint.pth> --ref <dir> --inputs <study input dir> [--out $QUANTUM_DEV_DATA/QU/goldens/anime] [--fetch]
+usage: anime_capture.py <model> --src <checkpoint.pth> --ref <dir> --inputs <study input dir> [--out <dir>] (default $QUANTUM_DEV_DATA/QU/goldens/anime) [--fetch]
 """
 import argparse
 import hashlib
@@ -257,9 +257,13 @@ def main():
     ap.add_argument("--src", required=True)
     ap.add_argument("--ref", required=True)
     ap.add_argument("--inputs", required=True)
-    ap.add_argument("--out", default="$QUANTUM_DEV_DATA/QU/goldens/anime")
+    ap.add_argument("--out", default=None, help="default: $QUANTUM_DEV_DATA/QU/goldens/anime")
     ap.add_argument("--fetch", action="store_true")
     a = ap.parse_args()
+    if a.out is None:
+        if not os.environ.get("QUANTUM_DEV_DATA"):
+            sys.exit("set QUANTUM_DEV_DATA (the folder that holds QU/...) or pass --out")
+        a.out = os.path.join(os.environ["QUANTUM_DEV_DATA"], "QU", "goldens/anime")
     import torch
     from PIL import Image
     from safetensors.torch import save_file

@@ -5,7 +5,7 @@ import MLXTestSupport
 import XCTest
 @testable import Imaging
 
-/// B1c review fixes (brief B1c-runner.md §0): non-RGB colour spaces, alpha-over-black doc +
+/// Review fixes of the image file reader: non-RGB colour spaces, alpha-over-black doc +
 /// pixel behaviour, and orientation applied to pixels (not just sizes).
 final class ImageFileReviewFixTests: MLXTestCase {
     private func makeTempDir(_ name: String) throws -> URL {

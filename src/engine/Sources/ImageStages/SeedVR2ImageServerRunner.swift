@@ -2,7 +2,7 @@ import Foundation
 import Imaging
 import SeedVR2MLX
 
-/// `ImageRunning` conformance over the B1c `SeedVR2ImageRunner` (brief B1d §2): converts a stage's `ModelRequest` into a
+/// `ImageRunning` conformance over `SeedVR2ImageRunner`: converts a stage's `ModelRequest` into a
 /// `SeedVR2ImageRequest` and reports warm/cold components for the `loading` events.
 ///
 /// Thread confinement: the server calls every method from its single worker thread; the class is

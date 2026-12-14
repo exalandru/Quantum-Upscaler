@@ -8,7 +8,7 @@ import SeedVR2MLX
 /// against goldens captured from the official SRVGGNetCompact (fp32, CPU; tools/goldens/anime_capture.py). The port in fp32 is
 /// compared per layer and at the output; the fp16 production path against the fp32 port.
 final class CompactNetParityTests: MLXTestCase {
-    /// Part C of the lot: the Real-ESRGAN / Phhofm models; part D: community models (CC-BY-NC(-SA)), same net, own goldens.
+    /// Part C: the Real-ESRGAN / Phhofm models; part D: community models (CC-BY-NC(-SA)), same net, own goldens.
     static let models = ["realesr-animevideov3", "2xHFA2kCompact", "2x-AnimeJaNai-HD-V3-Compact", "2x-AnimeJaNai-HD-V3-UltraCompact",
                          "2x-AniScale-2-Compact", "2x-Ani4Kv2-Compact"]
     static let fixtures = ["fix1_flat", "fix2_texture", "fix3_faces"]

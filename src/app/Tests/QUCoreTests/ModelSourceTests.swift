@@ -11,7 +11,7 @@ private func tmp() -> URL { FileManager.default.temporaryDirectory.appendingPath
 final class ModelSourceTests: XCTestCase {
     private let bundle = "com.exalandru.qu"
 
-    func testRequirementsFileIsTheBrief() throws {
+    func testRequirementsFileListsTheModels() throws {
         let r = ModelSource.bundledRequirements()
         XCTAssertEqual(r.schema, "quantum-requirements/1")
         let byId = Dictionary(uniqueKeysWithValues: r.models.map { ($0.modelId, $0) })

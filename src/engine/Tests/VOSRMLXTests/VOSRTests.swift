@@ -6,11 +6,11 @@ import XCTest
 
 enum VOSRPaths {
     static var goldens: URL {
-        URL(fileURLWithPath: ProcessInfo.processInfo.environment["QU_GOLDENS"] ?? "$QUANTUM_DEV_DATA/QU/goldens")
+        URL(fileURLWithPath: ProcessInfo.processInfo.environment["QU_GOLDENS"] ?? DevData.path("QU/goldens"))
             .appendingPathComponent("vosr")
     }
     static var weights: URL {
-        URL(fileURLWithPath: ProcessInfo.processInfo.environment["QU_WEIGHTS"] ?? "$QUANTUM_DEV_DATA/QU/weights")
+        URL(fileURLWithPath: ProcessInfo.processInfo.environment["QU_WEIGHTS"] ?? DevData.path("QU/weights"))
             .appendingPathComponent("vosr")
     }
     static var vaeSafetensors: URL { weights.appendingPathComponent("Qwen-Image-vae-2d/diffusion_pytorch_model.safetensors") }

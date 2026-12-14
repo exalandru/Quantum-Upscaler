@@ -403,7 +403,7 @@ final class ImageCoreTests: XCTestCase {
         let oldJSON = """
         {
           "id" : "20261101-120000-ab12",
-          "shotPath" : "/Volumes/Shots/clip.mov",
+          "shotPath" : "/media/shots/clip.mov",
           "name" : "clip",
           "info" : { "width" : 854, "height" : 480, "fps" : "24/1", "frames" : 48, "duration" : 2, "colorSpace" : "smpte170m", "codec" : "prores", "hasAudio" : true },
           "pipeline" : [
@@ -417,8 +417,8 @@ final class ImageCoreTests: XCTestCase {
           "state" : "done",
           "order" : 3,
           "createdAt" : 786000000,
-          "records" : [ { "stepID" : "final", "file" : "/Volumes/Out/clip.mov", "frames" : 48, "width" : 3840, "height" : 2160, "seconds" : 91.5, "peakGB" : 22.5 } ],
-          "outputPath" : "/Volumes/Out/clip.mov",
+          "records" : [ { "stepID" : "final", "file" : "/media/out/clip.mov", "frames" : 48, "width" : 3840, "height" : 2160, "seconds" : 91.5, "peakGB" : 22.5 } ],
+          "outputPath" : "/media/out/clip.mov",
           "outputBytes" : 123456789,
           "outputName" : "clip_7Bs-x2_H4K_3840x2160_20261101-120000"
         }

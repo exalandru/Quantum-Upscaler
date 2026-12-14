@@ -94,7 +94,7 @@ final class AnimeImageRunnerTests: MLXTestCase {
     // MARK: - real weights
 
     private func weights(_ model: String) throws -> String {
-        let root = ProcessInfo.processInfo.environment["QU_WEIGHTS"] ?? "$QUANTUM_DEV_DATA/QU/weights"
+        let root = ProcessInfo.processInfo.environment["QU_WEIGHTS"] ?? DevData.path("QU/weights")
         let p = "\(root)/anime/\(model)/model.safetensors"
         try XCTSkipUnless(FileManager.default.fileExists(atPath: p), "anime weights missing: \(p) (set QU_WEIGHTS; make them with tools/anime_convert.py \(model))")
         return p
@@ -102,7 +102,7 @@ final class AnimeImageRunnerTests: MLXTestCase {
 
     /// The golden fixture's input (float k/255) written as a 16-bit TIFF, and the golden output clamped to 0...1.
     private func fixture(_ model: String) throws -> (input: MLXArray, golden: MLXArray) {
-        let root = ProcessInfo.processInfo.environment["QU_GOLDENS"] ?? "$QUANTUM_DEV_DATA/QU/goldens"
+        let root = ProcessInfo.processInfo.environment["QU_GOLDENS"] ?? DevData.path("QU/goldens")
         let p = "\(root)/anime/\(model)/fix1_flat.safetensors"
         try XCTSkipUnless(FileManager.default.fileExists(atPath: p), "anime golden missing: \(p) (set QU_GOLDENS; make it with tools/goldens/anime_capture.py \(model))")
         let g = try loadSafetensors(URL(fileURLWithPath: p))

@@ -7,7 +7,7 @@ extension Color {
     }
 }
 
-/// Tokens copied from the :root block of .hermes/mockups/qu-main.html.
+/// Design tokens of the main window.
 enum Theme {
     static let bg = Color(hex: 0x0d1117)
     static let panel = Color(hex: 0x151b24)

@@ -6,12 +6,12 @@ import XCTest
 
 enum DRCTPaths {
     static var goldens: URL {
-        URL(fileURLWithPath: ProcessInfo.processInfo.environment["QU_GOLDENS"] ?? "$QUANTUM_DEV_DATA/QU/goldens")
+        URL(fileURLWithPath: ProcessInfo.processInfo.environment["QU_GOLDENS"] ?? DevData.path("QU/goldens"))
             .appendingPathComponent("drct")
     }
     /// The upstream checkpoint (1000 original keys), not the store's converted file: `$QU_WEIGHTS/drct/...`.
     static var weights: URL {
-        URL(fileURLWithPath: ProcessInfo.processInfo.environment["QU_WEIGHTS"] ?? "$QUANTUM_DEV_DATA/QU/weights")
+        URL(fileURLWithPath: ProcessInfo.processInfo.environment["QU_WEIGHTS"] ?? DevData.path("QU/weights"))
             .appendingPathComponent("drct/4xNomos2_hq_drct-l.safetensors")
     }
     static func requireWeights() throws {

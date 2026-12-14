@@ -4,7 +4,7 @@ import MLX
 import func SeedVR2MLX.loadSafetensors
 import VOSRMLX
 
-/// `qu-engine convert drct|vosr <official> <out folder>` (brief B1e §3). Progress and the result
+/// `qu-engine convert drct|vosr <official> <out folder>`. Progress and the result
 /// are JSON lines through `output`: `{"event":"convert","fraction":f}`, a final
 /// `{"event":"converted","files":[...]}` or `{"event":"error","message":...}`. The folder is written
 /// as `<out>.part` and renamed on success.

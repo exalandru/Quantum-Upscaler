@@ -5,9 +5,9 @@ import MLXTestSupport
 import SeedVR2MLX
 import XCTest
 
-/// The DRCT image runner and the Hone image runner (compact net) must not change when the photo lot is added: the SHA-256 of the 16-bit
+/// The DRCT image runner and the Hone image runner (compact net) must not change when the photo models are added: the SHA-256 of the 16-bit
 /// bytes each returns for a fixed synthetic picture (an integer generator, no file) is pinned. The pinned values were taken from the
-/// engine BEFORE the photo lot (HEAD e84d0c0's runners) with the Nomos2 DRCT checkpoint and the published realesr-general store blobs.
+/// engine BEFORE the photo models (HEAD e84d0c0's runners) with the Nomos2 DRCT checkpoint and the published realesr-general store blobs.
 enum IdentityPicture {
     static func make(width: Int, height: Int) -> StageImage {
         var s: UInt32 = 987_654_321

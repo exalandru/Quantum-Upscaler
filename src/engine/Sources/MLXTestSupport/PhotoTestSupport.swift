@@ -3,12 +3,12 @@ import MLX
 import XCTest
 
 /// Weights and goldens of the photo upscalers (DRCT-L RealWebPhoto, DAT-2, HAT-L, SwinIR-L).
-/// Weights: `$QU_WEIGHTS/photo/<model>/model.safetensors` (default $QUANTUM_DEV_DATA/QU/weights), written by tools/photo_convert.py.
-/// Goldens: `$QU_GOLDENS/photo/<model>/<case>.safetensors` (default $QUANTUM_DEV_DATA/QU/goldens), written by tools/goldens/photo_capture.py
+/// Weights: `$QU_WEIGHTS/photo/<model>/model.safetensors` (default `$QUANTUM_DEV_DATA/QU/weights`), written by tools/photo_convert.py.
+/// Goldens: `$QU_GOLDENS/photo/<model>/<case>.safetensors` (default `$QUANTUM_DEV_DATA/QU/goldens`), written by tools/goldens/photo_capture.py
 /// from the official reference code in fp32 on CPU; tensors are NHWC float32.
 public enum PhotoFiles {
-    public static var weightsRoot: String { ProcessInfo.processInfo.environment["QU_WEIGHTS"] ?? "$QUANTUM_DEV_DATA/QU/weights" }
-    public static var goldensRoot: String { ProcessInfo.processInfo.environment["QU_GOLDENS"] ?? "$QUANTUM_DEV_DATA/QU/goldens" }
+    public static var weightsRoot: String { ProcessInfo.processInfo.environment["QU_WEIGHTS"] ?? DevData.path("QU/weights") }
+    public static var goldensRoot: String { ProcessInfo.processInfo.environment["QU_GOLDENS"] ?? DevData.path("QU/goldens") }
 
     public static func weights(_ model: String) throws -> URL {
         let u = URL(fileURLWithPath: "\(weightsRoot)/photo/\(model)/model.safetensors")
@@ -46,7 +46,7 @@ public struct PhotoError: CustomStringConvertible {
     }
 }
 
-/// The fp32 acceptance rule of the photo parity tests (the rule of the anime lot, `AnimeParity.verdict`).
+/// The fp32 acceptance rule of the photo parity tests (the rule of the anime models, `AnimeParity.verdict`).
 /// A tensor passes at max |port - official| / max |official| <= 1e-5. A tensor above that (deep activations of a long network, where the
 /// summation order of two fp32 implementations moves results) passes only by one of two measured criteria, applied the same way to every net:
 ///  (1) float64 sensitivity: the OFFICIAL network was also run in float64; the port passes if its distance to the exact value is

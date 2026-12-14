@@ -299,7 +299,7 @@ public extension ModelRequest {
     }
 }
 
-/// Bridge from a validated `ModelRequest` to the B1c runner request. Weight URLs come from the
+/// Bridge from a validated `ModelRequest` to the image runner request. Weight URLs come from the
 /// request only (the engine never guesses paths).
 public extension ModelRequest {
     func seedVR2Request(inputURL: URL, outputURL: URL) -> SeedVR2ImageRequest {

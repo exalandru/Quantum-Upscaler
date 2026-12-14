@@ -13,7 +13,7 @@ loaders read them as they are (the same file layout as `qu-engine convert drct`,
 `drct-l-4x-nomos2` does). The loaders check the key set and every shape; this script checks the tensor count and the architecture
 hyper-parameters the checkpoint implies.
 
-usage: photo_convert.py <model> --src <checkpoint> [--out $QUANTUM_DEV_DATA/QU/weights/photo] [--list]
+usage: photo_convert.py <model> --src <checkpoint> [--out <dir>] (default $QUANTUM_DEV_DATA/QU/weights/photo) [--list]
 Nothing is installed or downloaded; run it with any python that has torch and safetensors.
 """
 import argparse
@@ -118,8 +118,12 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("model", choices=sorted(MODELS))
     ap.add_argument("--src", required=True, help="the official checkpoint file")
-    ap.add_argument("--out", default="$QUANTUM_DEV_DATA/QU/weights/photo")
+    ap.add_argument("--out", default=None, help="default: $QUANTUM_DEV_DATA/QU/weights/photo")
     a = ap.parse_args()
+    if a.out is None:
+        if not os.environ.get("QUANTUM_DEV_DATA"):
+            sys.exit("set QUANTUM_DEV_DATA (the folder that holds QU/...) or pass --out")
+        a.out = os.path.join(os.environ["QUANTUM_DEV_DATA"], "QU", "weights/photo")
     spec = MODELS[a.model]
     src_sha = sha256_file(a.src)
     if src_sha != spec["sha256"]:

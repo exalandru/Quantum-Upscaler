@@ -1,14 +1,15 @@
 import Foundation
 import MLX
+import MLXTestSupport
 import SeedVR2MLX
 import XCTest
 
 /// Weights and goldens of the dedicated anime upscalers.
-/// Weights: `$QU_WEIGHTS/anime/<model>/model.safetensors` (default $QUANTUM_DEV_DATA/QU/weights), written by tools/anime_convert.py.
-/// Goldens: `$QU_GOLDENS/anime/<model>/<case>.safetensors` (default $QUANTUM_DEV_DATA/QU/goldens), written by tools/goldens/anime_capture.py
+/// Weights: `$QU_WEIGHTS/anime/<model>/model.safetensors` (default `$QUANTUM_DEV_DATA/QU/weights`), written by tools/anime_convert.py.
+/// Goldens: `$QU_GOLDENS/anime/<model>/<case>.safetensors` (default `$QUANTUM_DEV_DATA/QU/goldens`), written by tools/goldens/anime_capture.py
 /// from the official reference code in fp32 on CPU; tensors are NHWC float32.
 enum AnimeFiles {
-    static var weightsRoot: String { ProcessInfo.processInfo.environment["QU_WEIGHTS"] ?? "$QUANTUM_DEV_DATA/QU/weights" }
+    static var weightsRoot: String { ProcessInfo.processInfo.environment["QU_WEIGHTS"] ?? DevData.path("QU/weights") }
 
     static func weights(_ model: String) throws -> URL {
         let u = URL(fileURLWithPath: "\(weightsRoot)/anime/\(model)/model.safetensors")

@@ -3,7 +3,7 @@ import MLX
 import Imaging
 import SeedVR2MLX
 
-/// One still-image upscaling request (brief B1c-runner.md §1).
+/// One still-image upscaling request.
 public struct SeedVR2ImageRequest: Sendable {
     public var model: String            // "3b" | "7b" | "7b_sharp" (DiTConfig.forModel keys)
     public var input: URL, output: URL
@@ -58,11 +58,11 @@ public struct RunResult: Sendable {
 /// model frame (as QU's `finalise` does). The models stay loaded between calls; a different
 /// weight set (model name or file identity) unloads first.
 ///
-/// `progress` must be `@escaping` because the VAE/DiT progress hooks report through it (the brief's
+/// `progress` must be `@escaping` because the VAE/DiT progress hooks report through it (the
 /// signature omits the attribute; it is mechanically required — a non-escaping parameter cannot be
 /// captured by the stored hooks).
 public final class SeedVR2ImageRunner {
-    /// Single-pass threshold (brief): output pixels <= 8_294_400 run as one tile.
+    /// Single-pass threshold: output pixels <= 8_294_400 run as one tile.
     static let singlePassPixelBudget = 8_294_400
     static let tileOverlap = 128
     static let defaultTileSize = 2048
@@ -87,7 +87,7 @@ public final class SeedVR2ImageRunner {
         Memory.clearCache()
     }
 
-    /// The source pixels an output tile reads, per the brief:
+    /// The source pixels an output tile reads:
     /// x0 = floor(t.x/scale), y0 = floor(t.y/scale),
     /// x1 = min(width, ceil((t.x+t.w)/scale)), y1 = min(height, ceil((t.y+t.h)/scale)).
     /// `scale` must be >= 1; the rect is always inside the image and its scaled extent covers the tile.
@@ -118,7 +118,7 @@ public final class SeedVR2ImageRunner {
         return out
     }
 
-    /// Tiling rule (brief B1d §1): a single pass ONLY when `tileSize == 0` and the output is within
+    /// Tiling rule: a single pass ONLY when `tileSize == 0` and the output is within
     /// the pixel budget; otherwise `TilePlan.make(width:height:tile:overlap:)` with the engine
     /// default tile (2048) when `tileSize == 0`, else the requested tile. Throws for a non-zero
     /// `tileSize` that is not greater than the overlap (TilePlan's precondition).
@@ -190,7 +190,7 @@ public final class SeedVR2ImageRunner {
             W = rect.w; H = rect.h
         }
 
-        // 2. tile plan in output pixels (brief B1d §1: single pass ONLY when tileSize == 0 and
+        // 2. tile plan in output pixels (single pass ONLY when tileSize == 0 and
         // the output is within the pixel budget; otherwise TilePlan with default 2048 or tileSize)
         let outW = W * r.scale, outH = H * r.scale
         let tiles = try Self.tilePlan(outW: outW, outH: outH, tileSize: r.tileSize)
@@ -231,7 +231,7 @@ public final class SeedVR2ImageRunner {
         }
         samplePeak()
 
-        // 4. progress + cancellation hooks (vae.onTile and dit.onBlock), per the brief
+        // 4. progress + cancellation hooks (vae.onTile and dit.onBlock)
         var currentTile = 0
         let vaeModel = vae!, ditModel = dit!, txtArr = txt!
         defer {

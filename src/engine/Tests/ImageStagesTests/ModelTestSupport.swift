@@ -29,7 +29,7 @@ enum ModelTestSupport {
     }
     static let notInstalled = "not installed in the dev store \(DevStore.root.path) (set QP_STORE_ROOT)"
     /// The upstream DRCT checkpoint the converter reads (`$QU_WEIGHTS/drct/...`, default $QUANTUM_DEV_DATA/QU/weights).
-    static let drctSource = URL(fileURLWithPath: ProcessInfo.processInfo.environment["QU_WEIGHTS"] ?? "$QUANTUM_DEV_DATA/QU/weights")
+    static let drctSource = URL(fileURLWithPath: ProcessInfo.processInfo.environment["QU_WEIGHTS"] ?? DevData.path("QU/weights"))
         .appendingPathComponent("drct/4xNomos2_hq_drct-l.safetensors")
 
     static func makeTempDir(_ name: String, _ test: XCTestCase) throws -> URL {

@@ -12,7 +12,7 @@ casts every tensor to fp16 once from the official fp32 values, and writes
 Families (see MODELS): srvgg (SRVGGNetCompact: body.N), rrdb (RRDBNet: conv_first, body.N.rdbK.convJ, conv_body, conv_up1/2,
 conv_hr, conv_last; the old ESRGAN layout `model.N...` of 4xHFA2k is remapped), cugan (UpCunet2x/3x/4x, 11 checkpoints).
 
-usage: anime_convert.py <model> --src <checkpoint.pth> [--out $QUANTUM_DEV_DATA/QU/weights/anime] [--list]
+usage: anime_convert.py <model> --src <checkpoint.pth> [--out <dir>] (default $QUANTUM_DEV_DATA/QU/weights/anime) [--list]
 Nothing is installed or downloaded; run it with any python that has torch and safetensors.
 """
 import argparse
@@ -214,8 +214,12 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("model", choices=sorted(MODELS))
     ap.add_argument("--src", required=True, help="the official checkpoint file")
-    ap.add_argument("--out", default="$QUANTUM_DEV_DATA/QU/weights/anime")
+    ap.add_argument("--out", default=None, help="default: $QUANTUM_DEV_DATA/QU/weights/anime")
     a = ap.parse_args()
+    if a.out is None:
+        if not os.environ.get("QUANTUM_DEV_DATA"):
+            sys.exit("set QUANTUM_DEV_DATA (the folder that holds QU/...) or pass --out")
+        a.out = os.path.join(os.environ["QUANTUM_DEV_DATA"], "QU", "weights/anime")
     spec = MODELS[a.model]
     src_sha = sha256_file(a.src)
     if src_sha != spec["sha256"]:

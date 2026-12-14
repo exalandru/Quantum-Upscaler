@@ -42,7 +42,7 @@ public final class DRCTImageRunner: @unchecked Sendable {
     /// plain `sourceRect` 91, window-aligned only 27, +16 px 6, +32 px 1, +48 px 1.
     static let contextMargin = 32
 
-    /// The brief's source rect, widened to the window grid (crops start/end on multiples of 16 or at the image edge, so the
+    /// The source rect, widened to the window grid (crops start/end on multiples of 16 or at the image edge, so the
     /// crop's attention windows coincide with those of the whole image) plus `contextMargin` px, clamped to the image.
     static func contextRect(_ r: (x0: Int, y0: Int, x1: Int, y1: Int), width: Int, height: Int) -> (Int, Int, Int, Int) {
         let g = windowGrid, m = contextMargin

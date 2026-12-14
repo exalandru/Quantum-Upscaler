@@ -10,8 +10,7 @@ for inference (basicsr registries, the SRModel base class, metrics) are replaced
 spandrel is used only as a cross-check.
 
 Test pictures: crops of the img-sr study's low-resolution inputs (`clean_lynx_LR`, `jpeg_shop_LR`, `noisy_night_LR`,
-`text_arch_shop_LR`): 4x bicubic reductions (the jpeg one JPEG q30) of Wikimedia Commons pictures released as CC0 (sources in
-build/agents/img-sr/src/sources.json). Three small whole-picture fixtures (one with an odd size, which takes the official reflect
+`text_arch_shop_LR`): 4x bicubic reductions (the jpeg one JPEG q30) of Wikimedia Commons pictures released as CC0. Three small whole-picture fixtures (one with an odd size, which takes the official reflect
 padding) and one picture larger than one tile, run through the official tile_process.
 
 Output per model, in <out>/<model>/ (the QU_GOLDENS layout, safetensors in NHWC float32, MLX layout):
@@ -20,7 +19,7 @@ Output per model, in <out>/<model>/ (the QU_GOLDENS layout, safetensors in NHWC 
   f64_<case>           the same network and input in float64 (sensitivity run, values stored as float32)
   meta.json            cases, tile settings, sha256 of every reference file and of the checkpoint, torch version, cross-checks
 
-usage: photo_capture.py <model> --src <checkpoint> --ref <dir> --inputs <img-sr/in dir> [--out $QUANTUM_DEV_DATA/QU/goldens/photo] [--fetch]
+usage: photo_capture.py <model> --src <checkpoint> --ref <dir> --inputs <img-sr/in dir> [--out <dir>] (default $QUANTUM_DEV_DATA/QU/goldens/photo) [--fetch]
 """
 import argparse
 import copy
@@ -323,9 +322,13 @@ def main():
     ap.add_argument("--src", required=True)
     ap.add_argument("--ref", required=True)
     ap.add_argument("--inputs", required=True)
-    ap.add_argument("--out", default="$QUANTUM_DEV_DATA/QU/goldens/photo")
+    ap.add_argument("--out", default=None, help="default: $QUANTUM_DEV_DATA/QU/goldens/photo")
     ap.add_argument("--fetch", action="store_true")
     a = ap.parse_args()
+    if a.out is None:
+        if not os.environ.get("QUANTUM_DEV_DATA"):
+            sys.exit("set QUANTUM_DEV_DATA (the folder that holds QU/...) or pass --out")
+        a.out = os.path.join(os.environ["QUANTUM_DEV_DATA"], "QU", "goldens/photo")
     import torch
     from PIL import Image
     from safetensors.torch import save_file
@@ -407,7 +410,7 @@ def main():
                 dtype="float32", device="cpu", layout="NHWC float32 safetensors", cases=cases,
                 tile_process_vs_whole_max_rel=tile_vs_whole, fp16_weight_rounding_output_max_abs=rounding,
                 weights="the stored fp16 values (photo_convert.py) held in fp32", spandrel_cross_check_max_abs=cross,
-                fixtures_credit="Wikimedia Commons pictures released as CC0 (Wilfredo Rodriguez, Malcolmxl5), 4x bicubic reductions by the img-sr study; see build/agents/img-sr/src/sources.json")
+                fixtures_credit="Wikimedia Commons pictures released as CC0 (Wilfredo Rodriguez, Malcolmxl5), 4x bicubic reductions")
     json.dump(meta, open(os.path.join(folder, "meta.json"), "w"), indent=1, sort_keys=True)
 
 

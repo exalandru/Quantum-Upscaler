@@ -5,7 +5,7 @@ import MLX
 @testable import QUStages
 
 enum Goldens {
-    static let root = ProcessInfo.processInfo.environment["QU_GOLDENS"] ?? "$QUANTUM_DEV_DATA/QU/goldens"
+    static let root = ProcessInfo.processInfo.environment["QU_GOLDENS"] ?? DevData.path("QU/goldens")
 
     static func url(_ folder: String, _ file: String) throws -> URL {
         let u = URL(fileURLWithPath: "\(root)/\(folder)/\(file)")
